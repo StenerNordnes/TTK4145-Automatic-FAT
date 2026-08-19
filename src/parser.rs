@@ -54,7 +54,7 @@ pub struct FATTest {
 
 impl FATTest {
     pub fn new(file_name: &str) -> Result<Self, FATError> {
-        let file = Path::new(TESTS_FOLDER).join(file_name);
+        let file = Path::new(TESTS_FOLDER.as_str()).join(file_name);
         let contents = fs::read_to_string(&file)?;
         Self::from_str(&contents)
     }
