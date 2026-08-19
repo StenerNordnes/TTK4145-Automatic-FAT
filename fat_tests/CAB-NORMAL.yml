@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../schemas/fat-test.schema.json
+
+setup:
+  - elevator: 0
+    target_floor: 0
+  - elevator: 1
+    target_floor: 3
+  - elevator: 2
+    target_floor: 3
+
+steps:
+  - action: inject_order
+    type: cab
+    elevator: 0
+    floor: 3
+  - action: wait
+    seconds: 20
+
+verify:
+  - spec: cab_order_served
+    elevator: 0
+    floor: 3
+    within_seconds: 20
