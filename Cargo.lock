@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "automatic-fat-orchestrator"
+name = "elevator-orchestrator"
 version = "0.1.0"
 dependencies = [
  "elevator-protocol",

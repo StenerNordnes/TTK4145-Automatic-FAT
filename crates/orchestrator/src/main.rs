@@ -1,4 +1,4 @@
-use automatic_fat_orchestrator::parser::FATTest;
+use elevator_orchestrator::parser::FATTest;
 
 fn main() {
     println!("Hello, world!");

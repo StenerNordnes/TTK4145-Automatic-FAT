@@ -1,5 +1,5 @@
 [package]
-name = "automatic-fat-orchestrator"
+name = "elevator-orchestrator"
 version.workspace = true
 edition.workspace = true
 
