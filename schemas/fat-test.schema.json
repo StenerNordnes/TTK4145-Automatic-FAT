@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FATTest",
+  "description": "Factory Acceptance Test schema for elevator test orchestration",
+  "type": "object",
+  "required": ["setup", "steps", "verify"],
+  "properties": {
+    "setup": {
+      "type": "array",
+      "description": "Initial elevator setup states before test execution",
+      "items": {
+        "$ref": "#/$defs/FATSetup"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "description": "Sequence of test execution steps",
+      "items": {
+        "$ref": "#/$defs/FATStep"
+      }
+    },
+    "verify": {
+      "type": "array",
+      "description": "List of verification assertions to validate test",
+      "items": {
+        "$ref": "#/$defs/FATVerification"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "FATSetup": {
+      "type": "object",
+      "description": "Initial state for an elevator",
+      "required": ["elevator", "target_floor"],
+      "properties": {
+        "elevator": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Elevator ID/index"
+        },
+        "target_floor": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Target floor the elevator starts at or moves towards initially"
+        }
+      },
+      "additionalProperties": false
+    },
+    "OrderType": {
+      "type": "string",
+      "description": "Order button call type",
+      "enum": ["cab", "hall_up", "hall_down"]
+    },
+    "FATStep": {
+      "description": "An action step to execute in the test scenario",
+      "oneOf": [
+        {
+          "title": "InjectOrder",
+          "description": "Injects an elevator order/call into the system",
+          "type": "object",
+          "required": ["action", "type", "floor"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "inject_order",
+              "description": "Action type: Inject Order"
+            },
+            "type": {
+              "$ref": "#/$defs/OrderType"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Elevator ID (required for cab orders only)"
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Floor where the order is called"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "Wait",
+          "description": "Pauses test execution for a given number of seconds",
+          "type": "object",
+          "required": ["action", "seconds"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "wait",
+              "description": "Action type: Wait"
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Duration to wait in seconds"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FATVerification": {
+      "description": "A verification check to assert against test execution results",
+      "oneOf": [
+        {
+          "title": "CabOrderServed",
+          "description": "Asserts that a cab order is served within a given duration",
+          "type": "object",
+          "required": ["spec", "elevator", "floor", "within_seconds"],
+          "properties": {
+            "spec": {
+              "type": "string",
+              "const": "cab_order_served",
+              "description": "Specification: cab_order_served"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Elevator ID that was expected to serve the order"
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Floor where the cab order was placed"
+            },
+            "within_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Maximum allowed time in seconds for the order to be served"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
