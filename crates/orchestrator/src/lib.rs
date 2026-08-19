@@ -1,6 +1,4 @@
 use std::sync::LazyLock;
-
-pub mod logger;
 pub mod parser;
 
 static TESTS_FOLDER: LazyLock<String> =

@@ -1,0 +1,10 @@
+[package]
+name = "automatic-fat-orchestrator"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+elevator-protocol = { path = "../protocol" }
+serde = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
