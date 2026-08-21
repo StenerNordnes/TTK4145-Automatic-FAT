@@ -1,0 +1,3 @@
+[submodule "simulator/simulator-v2"]
+	path = simulator/simulator-v2
+	url = git@github.com:StenerNordnes/Simulator-v2.git
