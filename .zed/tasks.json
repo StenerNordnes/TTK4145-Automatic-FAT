@@ -1,0 +1,16 @@
+[
+  {
+    "label": "Docker: Build Orchestrator",
+    "command": "docker",
+    "args": [
+      "build",
+      "-t",
+      "elevator-orchestrator",
+      "-f",
+      "crates/orchestrator/Dockerfile",
+      "."
+    ],
+    "reveal": "always",
+    "cwd": "$ZED_WORKTREE_ROOT"
+  }
+]
