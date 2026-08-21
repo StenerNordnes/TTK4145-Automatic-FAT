@@ -12,5 +12,19 @@
     ],
     "reveal": "always",
     "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "Docker: Build Simulator",
+    "command": "docker",
+    "args": [
+      "build",
+      "-t",
+      "simulator-v2",
+      "-f",
+      "simulator/Dockerfile",
+      "simulator/simulator-v2"
+    ],
+    "reveal": "always",
+    "cwd": "$ZED_WORKTREE_ROOT"
   }
 ]
