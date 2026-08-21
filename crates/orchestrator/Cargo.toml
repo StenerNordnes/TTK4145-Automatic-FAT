@@ -7,4 +7,6 @@ edition.workspace = true
 elevator-protocol = { path = "../protocol" }
 serde = { workspace = true }
 serde_yaml = { workspace = true }
+tokio = { workspace = true }
 thiserror = { workspace = true }
+futures = { workspace = true }

@@ -12,7 +12,19 @@ edition = "2024"
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
 thiserror = "1.0"
 libc = "0.2"
+futures = "0.3.34"
+
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+too_many_lines = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+cast_lossless = "allow"
+cast_possible_wrap = "allow"
