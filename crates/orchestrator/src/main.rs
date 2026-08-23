@@ -1,4 +1,7 @@
-use elevator_protocol::{Button, ElevatorState, Event, MotorDirection, Observation};
+use elevator_orchestrator::parser::FATTest;
+use elevator_protocol::{
+    ElevatorCommand, ElevatorState, Event, MotorDirection, Observation, OrderType,
+};
 use futures::future::try_join_all;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
@@ -6,8 +9,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::{interval, timeout};
-
-use elevator_orchestrator::parser::FATTest;
 
 #[derive(Debug)]
 struct ElevatorConnection {
@@ -25,6 +26,8 @@ impl ElevatorConnection {
             id: target_address.ip().octets()[3],
         })
     }
+
+    // --------- STATE GETTERS ----------------
 
     /// Helper to send a 4-byte command and read the 4-byte response
     async fn request_state(&mut self, request: &[u8; 4]) -> [u8; 4] {
@@ -47,8 +50,8 @@ impl ElevatorConnection {
     }
 
     /// Query if an order button is physically pressed
-    async fn get_order_button(&mut self, button_type: Button, floor: u8) -> bool {
-        let request: [u8; 4] = [6, button_type as u8, floor, 0];
+    async fn get_order_button(&mut self, order: OrderType, floor: u8) -> bool {
+        let request: [u8; 4] = [6, order as u8, floor, 0];
         let response = self.request_state(&request).await;
         response[1] != 0
     }
@@ -87,8 +90,8 @@ impl ElevatorConnection {
     }
 
     /// Query if a specific order button light is lit
-    async fn get_order_lamp(&mut self, button_type: Button, floor: u8) -> bool {
-        let request: [u8; 4] = [13, button_type as u8, floor, 0];
+    async fn get_order_lamp(&mut self, order: OrderType, floor: u8) -> bool {
+        let request: [u8; 4] = [13, order as u8, floor, 0];
         let response = self.request_state(&request).await;
         response[1] != 0
     }
@@ -111,7 +114,19 @@ impl ElevatorConnection {
         }
     }
 
+    // ------------- Commands -----------------
+
+    fn send_order(&mut self, order: OrderType, floor: usize) {
+        let request: [u8; 4] = [10, order as u8, floor as u8, 0];
+        // Fire and forget
+        self.stream.try_write(&request).unwrap();
+    }
+
+    /// Build full elevator state
     async fn build_state(&mut self) -> ElevatorState {
+        // Done synchronously as async performance gain is negligible
+        // and not possible due to  mutable reference to self in getters without a mutex,
+        // which reduces to sequential calling anyway without synchronization overhead
         let floor = self.get_floor().await;
         let stop_button = self.get_stop_button().await;
         let obstruction = self.get_obstruction().await;
@@ -132,28 +147,46 @@ impl ElevatorConnection {
         }
     }
 
-    pub fn spawn_state_listener(mut self, tx: mpsc::Sender<Observation>) {
+    pub fn spawn_actor(mut self, tx: mpsc::Sender<Observation>) -> mpsc::Sender<ElevatorCommand> {
+        let (command_tx, mut command_rx) = mpsc::channel::<ElevatorCommand>(32);
+
         tokio::spawn(async move {
             let mut ticker = interval(Duration::from_millis(10));
             let mut prev_observation = Observation::new(self.id);
 
             loop {
-                ticker.tick().await;
+                tokio::select! {
+                    _ = ticker.tick() => {
+                        let current_state = self.build_state().await;
 
-                let current_state = self.build_state().await;
+                        if current_state == prev_observation.state {
+                            continue;
+                        }
 
-                if current_state == prev_observation.state {
-                    continue;
-                }
+                        let new_observation = prev_observation.increment(current_state, Event::Snapshot);
+                        prev_observation = new_observation.clone();
 
-                let new_observation = prev_observation.increment(current_state, Event::Snapshot);
-                prev_observation = new_observation.clone();
+                        if tx.send(new_observation).await.is_err() {
+                            break;
+                        }
+                    }
 
-                if tx.send(new_observation).await.is_err() {
-                    break;
+                    Some(command) = command_rx.recv() => {
+                        match command {
+                            ElevatorCommand::PressButton { order, floor, hold } => {
+                                self.send_order(order, floor);
+                            },
+                            ElevatorCommand::ReleaseButton { order, floor } => eprintln!("ReleaseButton not implemented"),
+                            ElevatorCommand::SetStopButton { pressed } => eprintln!("SetStopButton not implemented"),
+                            ElevatorCommand::SetObstruction { active } => eprintln!("SetObstruction not implemented"),
+                            ElevatorCommand::SetMotor { direction } => eprintln!("SetMotor not implemented"),
+                        }
+                    }
+
                 }
             }
         });
+        command_tx
     }
 }
 
@@ -189,6 +222,23 @@ async fn fetch_ips() -> Vec<SocketAddrV4> {
     open_ips
 }
 
+fn spawn_test_executor(command_txs: Vec<mpsc::Sender<ElevatorCommand>>, test: FATTest) {
+    tokio::spawn(async move {
+        println!("Starting Test Setup");
+        for setup_step in &test.setup {
+            let connection = command_txs.get(setup_step.elevator).unwrap();
+            connection
+                .send(ElevatorCommand::PressButton {
+                    order: OrderType::Cab,
+                    floor: setup_step.target_floor,
+                    hold: false,
+                })
+                .await
+                .unwrap();
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() {
     let test = FATTest::new("CAB-NORMAL.yml").expect("Could not read test file");
@@ -196,20 +246,26 @@ async fn main() {
 
     let simulator_ips = fetch_ips().await;
 
-    let elevator_connections = try_join_all(simulator_ips.iter().map(ElevatorConnection::new))
+    let mut elevator_connections = try_join_all(simulator_ips.iter().map(ElevatorConnection::new))
         .await
         .unwrap();
 
+    elevator_connections.sort_by(|a, b| a.id.cmp(&b.id));
+
     println!("Connected to {:?}", elevator_connections);
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Observation>(100);
+    let (observation_tx, mut observation_rx) = mpsc::channel::<Observation>(100);
 
-    for connection in elevator_connections {
-        connection.spawn_state_listener(event_tx.clone());
-    }
-    drop(event_tx);
+    let command_txs = elevator_connections
+        .into_iter()
+        .map(|c| c.spawn_actor(observation_tx.clone()))
+        .collect();
 
-    while let Some(obs) = event_rx.recv().await {
+    spawn_test_executor(command_txs, test);
+
+    drop(observation_tx);
+
+    while let Some(obs) = observation_rx.recv().await {
         println!(
             "Elevator: {} changed to {:?}, SEQ: {} - {:?}",
             obs.elevator, obs.state.floor, obs.seq, obs.unix_ms

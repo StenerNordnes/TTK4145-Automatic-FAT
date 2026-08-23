@@ -1,18 +1,11 @@
 use crate::TESTS_FOLDER;
+use elevator_protocol::OrderType;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self},
     path::Path,
 };
 use thiserror::Error;
-
-#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum OrderType {
-    Cab,
-    HallUp,
-    HallDown,
-}
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct FATSetup {

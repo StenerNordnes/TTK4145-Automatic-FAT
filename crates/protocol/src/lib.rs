@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -8,15 +9,16 @@ pub enum MotorDirection {
     Stop,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderType {
     HallUp = 0,
     HallDown = 1,
     Cab = 2,
 }
 
-impl Button {
-    pub const ALL: [Button; 3] = [Button::HallUp, Button::HallDown, Button::Cab];
+impl OrderType {
+    pub const ALL: [OrderType; 3] = [OrderType::HallUp, OrderType::HallDown, OrderType::Cab];
 
     pub fn index(self) -> usize {
         self as usize
@@ -59,7 +61,7 @@ pub enum Event {
         direction: MotorDirection,
     },
     OrderLight {
-        button: Button,
+        button: OrderType,
         floor: usize,
         on: bool,
     },
@@ -73,11 +75,11 @@ pub enum Event {
         on: bool,
     },
     ButtonPress {
-        button: Button,
+        button: OrderType,
         floor: usize,
     },
     ButtonRelease {
-        button: Button,
+        button: OrderType,
         floor: usize,
     },
     StopButton {
@@ -150,15 +152,15 @@ impl Observation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
+pub enum ElevatorCommand {
     /// Presses an order button. Released automatically unless `hold` is set.
     PressButton {
-        button: Button,
+        order: OrderType,
         floor: usize,
         hold: bool,
     },
     ReleaseButton {
-        button: Button,
+        order: OrderType,
         floor: usize,
     },
     SetStopButton {
