@@ -1,5 +1,18 @@
 [
   {
+    "label": "Run Orchestrator",
+    "command": "cargo",
+    "args": ["run", "--bin", "elevator-orchestrator"],
+    "env": {
+      "RUST_BACKTRACE": "1",
+      "TESTS_FOLDER": "fat_tests",
+      "SIMULATOR_IPS": "127.0.0.1:12346,127.0.0.1:12347,127.0.0.1:12348",
+      "NUM_FLOORS": "4"
+    },
+    "reveal": "always",
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
     "label": "Docker: Build Orchestrator",
     "command": "docker",
     "args": [
