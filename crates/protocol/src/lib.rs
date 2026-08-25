@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MotorDirection {
@@ -28,37 +28,56 @@ impl OrderType {
 /// The observable state of one simulated elevator.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ElevatorState {
-    pub num_floors: usize,
     pub floor: Option<u8>,
-    pub previous_floor: usize,
-    /// Direction the elevator left `previous_floor` in
-    pub departure_direction: MotorDirection,
     /// Current direction of the motor.
     pub direction: MotorDirection,
     /// Set when the elevator has run past an end stop switch.
     pub out_of_bounds: bool,
     pub door_light: bool,
-    pub stop_button: bool,
     pub stop_light: bool,
-    pub obstruction: bool,
     pub floor_indicator: Option<u8>,
-    /// Pressed state per floor, indexed by [`Button::index`].
-    pub buttons: Vec<[bool; OrderType::ALL.len()]>,
-    /// Lamp state per floor, indexed by [`Button::index`].
-    pub lights: Vec<[bool; 3]>,
+    /// Lamp state per floor, indexed by [`OrderType::index`].
+    pub lights: Vec<[bool; OrderType::ALL.len()]>,
     pub client_connected: bool,
 }
 
 impl ElevatorState {
-    /// Returns a list of events based on the difference between two [`ElevatorState`]
+    /// Returns a list of state update events based on the difference between two [`ElevatorState`]
     ///
-    /// Empty list indicate now state change
+    /// Empty list indicate no state change
     pub fn diff_event(&self, new_state: &ElevatorState) -> Vec<Event> {
         let mut events = Vec::new();
+
+        if self.client_connected != new_state.client_connected {
+            events.push(Event::ClientConnection {
+                on: new_state.client_connected,
+            })
+        }
 
         if self.direction != new_state.direction {
             events.push(Event::MotorDirection {
                 direction: new_state.direction,
+            });
+        }
+
+        if let Some(floor) = new_state.floor
+            && self.floor != new_state.floor
+        {
+            events.push(Event::FloorArrival { floor });
+        }
+
+        if let Some(floor) = self.floor
+            && new_state.floor.is_none()
+        {
+            events.push(Event::FloorDeparture {
+                floor,
+                direction: new_state.direction,
+            });
+        }
+
+        if self.floor_indicator != new_state.floor_indicator {
+            events.push(Event::FloorIndicator {
+                floor: new_state.floor_indicator,
             });
         }
 
@@ -68,10 +87,14 @@ impl ElevatorState {
             });
         }
 
-        if let Some(floor) = new_state.floor
-            && self.floor != new_state.floor
-        {
-            events.push(Event::FloorArrival { floor });
+        if self.stop_light != new_state.stop_light {
+            events.push(Event::StopLight {
+                on: new_state.stop_light,
+            });
+        }
+
+        if self.out_of_bounds != new_state.out_of_bounds {
+            events.push(Event::OutOfBounds);
         }
 
         for floor in 0..self.lights.len() {
@@ -96,9 +119,9 @@ pub enum Event {
     /// Full state dump
     #[default]
     StartUp,
-    Snapshot,
-    ClientConnected,
-    ClientDisconnected,
+    ClientConnection {
+        on: bool,
+    },
     MotorDirection {
         direction: MotorDirection,
     },
@@ -108,7 +131,7 @@ pub enum Event {
         on: bool,
     },
     FloorIndicator {
-        floor: usize,
+        floor: Option<u8>,
     },
     DoorLight {
         on: bool,
@@ -116,33 +139,15 @@ pub enum Event {
     StopLight {
         on: bool,
     },
-    ButtonPress {
-        order: OrderType,
-        floor: usize,
-    },
-    ButtonRelease {
-        order: OrderType,
-        floor: usize,
-    },
-    StopButton {
-        pressed: bool,
-    },
-    Obstruction {
-        active: bool,
-    },
     FloorArrival {
         floor: u8,
     },
     FloorDeparture {
-        floor: usize,
+        floor: u8,
         direction: MotorDirection,
     },
-    OutOfBounds {
-        floor: usize,
-    },
-    BackInBounds {
-        floor: usize,
-    },
+    OutOfBounds,
+    // BackInBounds,
     ProtocolError {
         message: String,
     },
@@ -154,10 +159,10 @@ pub struct Observation {
     pub seq: u64,
     /// Elevator id
     pub elevator: u8,
-    /// Milliseconds since the simulator started
-    pub elapsed_ms: Duration,
+    /// Duration since the simulator started
+    pub elapsed: Duration,
     /// Wall clock time of the event
-    pub unix_ms: Instant,
+    pub unix_us: u128,
     pub event: Event,
     pub state: ElevatorState,
 }
@@ -165,28 +170,35 @@ pub struct Observation {
 impl Observation {
     #[must_use]
     pub fn new(elevator: u8) -> Self {
+        let unix_us = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_micros();
+
         Self {
+            unix_us,
             seq: 0,
             elevator,
-            elapsed_ms: Duration::ZERO,
-            unix_ms: Instant::now(),
+            elapsed: Duration::ZERO,
             event: Event::default(),
             state: ElevatorState::default(),
         }
     }
 
-    pub fn set_elevator_state(&mut self, state: ElevatorState) {
-        self.state = state;
-    }
-
     /// Increment observation to next sequence
     pub fn increment(self, new_state: &ElevatorState, event: Event) -> Self {
-        let now = Instant::now();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_micros();
+
+        let delta = Duration::from_micros(now.saturating_sub(self.unix_us) as u64);
+
         Self {
             seq: self.seq + 1,
             elevator: self.elevator,
-            elapsed_ms: self.elapsed_ms + now.duration_since(self.unix_ms),
-            unix_ms: now,
+            elapsed: self.elapsed + delta,
+            unix_us: now,
             state: new_state.clone(),
             event,
         }

@@ -35,18 +35,18 @@ fn spawn_test_executor(
 #[tokio::main]
 async fn main() {
     let test = FATTest::new("CAB-NORMAL.yml").expect("Could not read test file");
-    println!("{test:?}");
 
     let simulator_ips = SIMULATOR_IPS
         .split(",")
         .map(|ip| ip.parse::<SocketAddrV4>().unwrap());
 
-    let mut elevator_connections = try_join_all(simulator_ips.map(ElevatorConnection::new))
-        .await
-        .unwrap();
-
-    // Ensure elevators are in ascending order and can be indexed properly
-    elevator_connections.sort_by(|a, b| a.id.cmp(&b.id));
+    let elevator_connections = try_join_all(
+        simulator_ips
+            .enumerate()
+            .map(|(id, addr)| ElevatorConnection::new(id as u8, addr)),
+    )
+    .await
+    .unwrap();
 
     let (trace_tx, trace_rx) = broadcast::channel::<TraceEntry>(100);
 

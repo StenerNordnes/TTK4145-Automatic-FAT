@@ -1,6 +1,6 @@
 use elevator_protocol::{Observation, OrderType};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::broadcast;
+use tokio::sync::broadcast::{self, error::RecvError};
 
 #[derive(Debug, Clone)]
 pub enum TraceEntry {
@@ -37,13 +37,15 @@ pub enum OrchestratorEvent {
 }
 
 pub async fn trace_logger(mut trace_rx: broadcast::Receiver<TraceEntry>) {
-    while let Ok(obs) = trace_rx.recv().await {
-        if let TraceEntry::Orchestrator { unix_ms, event } = obs {
-            println!("{event:?} - {unix_ms}");
-        }
-
-        if let TraceEntry::Observation(obs) = obs {
-            println!("Elevator - {}; Event - {:?}", obs.elevator, obs.event);
+    loop {
+        match trace_rx.recv().await {
+            Ok(TraceEntry::Orchestrator { unix_ms, event }) => println!("{event:?} - {unix_ms}"),
+            Ok(TraceEntry::Observation(obs)) => println!(
+                "Elevator - {}; Event - {:?} - unix: {:?}",
+                obs.elevator, obs.event, obs.unix_us
+            ),
+            Err(RecvError::Lagged(n)) => eprintln!("\x1b[31mtrace gap: {n} entries dropped\x1b[0m"),
+            Err(RecvError::Closed) => break,
         }
     }
 }

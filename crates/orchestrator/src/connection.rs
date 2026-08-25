@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{broadcast, mpsc};
-use tokio::time::interval;
+use tokio::time::{MissedTickBehavior, interval};
 
 use crate::NUM_FLOORS;
 use crate::trace::TraceEntry;
@@ -18,14 +18,9 @@ pub struct ElevatorConnection {
 }
 
 impl ElevatorConnection {
-    pub async fn new(target_address: SocketAddrV4) -> std::io::Result<Self> {
-        let stream = TcpStream::connect(target_address).await?;
-
-        Ok(Self {
-            stream,
-            // Last octet in the ip specifies the ID
-            id: target_address.ip().octets()[3],
-        })
+    pub async fn new(id: u8, addr: SocketAddrV4) -> std::io::Result<Self> {
+        let stream = TcpStream::connect(addr).await?;
+        Ok(Self { id, stream })
     }
 
     // --------- STATE GETTERS ----------------
@@ -50,23 +45,9 @@ impl ElevatorConnection {
         }
     }
 
-    /// Query if an order button is physically pressed
-    async fn get_order_button(&mut self, order: OrderType, floor: u8) -> bool {
-        let request: [u8; 4] = [6, order as u8, floor, 0];
-        let response = self.request_state(&request).await;
-        response[1] != 0
-    }
-
-    /// Query if the stop button is pressed
-    async fn get_stop_button(&mut self) -> bool {
-        let request: [u8; 4] = [8, 0, 0, 0];
-        let response = self.request_state(&request).await;
-        response[1] != 0
-    }
-
-    /// Query if the obstruction switch is active
-    async fn get_obstruction(&mut self) -> bool {
-        let request: [u8; 4] = [9, 0, 0, 0];
+    /// Query if the stop light is on
+    async fn get_stop_lamp(&mut self) -> bool {
+        let request: [u8; 4] = [18, 0, 0, 0];
         let response = self.request_state(&request).await;
         response[1] != 0
     }
@@ -115,6 +96,13 @@ impl ElevatorConnection {
         }
     }
 
+    /// Query the client connected status
+    async fn get_client_connected(&mut self) -> bool {
+        let request: [u8; 4] = [19, 0, 0, 0];
+        let response = self.request_state(&request).await;
+        response[1] != 0
+    }
+
     // ------------- Commands -----------------
 
     fn send_order(&mut self, order: OrderType, floor: usize) {
@@ -129,26 +117,20 @@ impl ElevatorConnection {
         // and not possible due to  mutable reference to self in getters without a mutex,
         // which reduces to sequential calling anyway without synchronization overhead
         let floor = self.get_floor().await;
-        let stop_button = self.get_stop_button().await;
-        let obstruction = self.get_obstruction().await;
+        let stop_light = self.get_stop_lamp().await;
         let floor_indicator = self.get_floor_lamp().await;
         let door_light = self.get_door_open().await;
         let out_of_bounds = self.get_out_of_bounds().await;
         let direction = self.get_motor_direction().await;
+        let client_connected = self.get_client_connected().await;
 
-        let mut buttons: Vec<[bool; 3]> = Vec::with_capacity(*NUM_FLOORS);
         let mut lights: Vec<[bool; 3]> = Vec::with_capacity(*NUM_FLOORS);
 
         for floor in 0..*NUM_FLOORS {
-            let mut floor_buttons = [false; OrderType::ALL.len()];
             let mut floor_lights = [false; OrderType::ALL.len()];
-
             for (i, &order) in OrderType::ALL.iter().enumerate() {
-                floor_buttons[i] = self.get_order_button(order, floor as u8).await;
                 floor_lights[i] = self.get_order_lamp(order, floor as u8).await;
             }
-
-            buttons.push(floor_buttons);
             lights.push(floor_lights);
         }
 
@@ -156,13 +138,11 @@ impl ElevatorConnection {
             out_of_bounds,
             floor,
             direction,
-            obstruction,
             floor_indicator,
-            stop_button,
             door_light,
-            buttons,
             lights,
-            ..Default::default()
+            stop_light,
+            client_connected,
         }
     }
 
@@ -174,47 +154,52 @@ impl ElevatorConnection {
 
         tokio::spawn(async move {
             let mut ticker = interval(Duration::from_millis(10));
-            let mut prev_observation = Observation::new(self.id);
+            // Skip missed ticks rather than bursting to catch up
+            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-            loop {
+            let current_state = self.build_state().await;
+            let mut prev_observation =
+                Observation::new(self.id).increment(&current_state, Event::StartUp);
+            if tx
+                .send(TraceEntry::Observation(prev_observation.clone()))
+                .is_err()
+            {
+                return;
+            }
+
+            'actor: loop {
                 tokio::select! {
                     _ = ticker.tick() => {
                         let current_state = self.build_state().await;
 
                         let events = prev_observation.state.diff_event(&current_state);
 
-                        // Replace with events.is_empty() when diff_event is comprehensive enough
-                        if current_state == prev_observation.state {
+                        if events.is_empty() {
+                            // Sanity check to ensure that the diff covers all cases
+                            if current_state != prev_observation.state {
+                                println!("\x1b[31mThe states differ but emitted no events!\x1b[0m");
+                            }
                             continue;
                         }
 
-                        // Placeholder for now
-                        if events.is_empty() {
-                            let new_observation = prev_observation.increment(&current_state, Event::Snapshot);
-                            prev_observation = new_observation.clone();
-                            if tx.send(TraceEntry::Observation(new_observation)).is_err() {
-                                break;
-                            }
-                        }
-
                         for event in events {
-                            let new_observation = prev_observation.increment(&current_state, event);
-                            prev_observation = new_observation.clone();
-                            if tx.send(TraceEntry::Observation(new_observation)).is_err() {
-                                break;
+                            prev_observation = prev_observation.increment(&current_state, event);
+                            if tx.send(TraceEntry::Observation(prev_observation.clone())).is_err() {
+                                // Break the outer loop
+                                break 'actor;
                             }
                         }
                     }
 
                     Some(command) = command_rx.recv() => {
                         match command {
-                            ElevatorCommand::PressButton { order, floor, hold } => {
+                            ElevatorCommand::PressButton { order, floor, ..} => {
                                 self.send_order(order, floor);
                             },
-                            ElevatorCommand::ReleaseButton { order, floor } => eprintln!("ReleaseButton not implemented"),
-                            ElevatorCommand::SetStopButton { pressed } => eprintln!("SetStopButton not implemented"),
-                            ElevatorCommand::SetObstruction { active } => eprintln!("SetObstruction not implemented"),
-                            ElevatorCommand::SetMotor { direction } => eprintln!("SetMotor not implemented"),
+                            ElevatorCommand::ReleaseButton { .. } => eprintln!("ReleaseButton not implemented"),
+                            ElevatorCommand::SetStopButton { .. } => eprintln!("SetStopButton not implemented"),
+                            ElevatorCommand::SetObstruction { .. } => eprintln!("SetObstruction not implemented"),
+                            ElevatorCommand::SetMotor { .. } => eprintln!("SetMotor not implemented"),
                         }
                     }
                 }
