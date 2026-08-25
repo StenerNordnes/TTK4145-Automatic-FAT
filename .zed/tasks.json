@@ -13,6 +13,13 @@
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
+    "label": "Attach: Elevator TUIs",
+    "command": "bash",
+    "args": [".zed/tuis.sh"],
+    "reveal": "always",
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
     "label": "Docker: Build Orchestrator",
     "command": "docker",
     "args": [
