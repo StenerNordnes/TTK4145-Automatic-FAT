@@ -1,18 +1,22 @@
-use elevator_orchestrator::parser::FATTest;
-use elevator_orchestrator::trace::{self, OrchestratorEvent, TraceEntry};
+use anyhow::Result;
+use elevator_orchestrator::parser::{FATStep, FATTest};
+use elevator_orchestrator::trace::{self, OrchestratorEvent, RecieverExt, TraceEntry};
 use elevator_orchestrator::{SIMULATOR_IPS, connection::ElevatorConnection};
-use elevator_protocol::{ElevatorCommand, OrderType};
+use elevator_protocol::{ElevatorCommand, MotorDirection, OrderType};
 use futures::future::try_join_all;
 use std::net::SocketAddrV4;
+use std::time::Duration;
 use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
 
 fn spawn_test_executor(
     test: FATTest,
     command_txs: Vec<mpsc::Sender<ElevatorCommand>>,
     trace_tx: broadcast::Sender<TraceEntry>,
-) {
+    trace_rx: broadcast::Receiver<TraceEntry>,
+) -> JoinHandle<Result<()>> {
     tokio::spawn(async move {
-        trace_tx.send(OrchestratorEvent::TestStart.into()).unwrap();
+        trace_tx.send(OrchestratorEvent::Start.into()).unwrap();
 
         for setup_step in &test.setup {
             let connection = command_txs.get(setup_step.elevator).unwrap();
@@ -26,10 +30,71 @@ fn spawn_test_executor(
                 .unwrap();
         }
 
+        // Wait for steady state
+        let steady_state_futures = test.setup.iter().map(|setup_step| {
+            let mut rx = trace_rx.resubscribe();
+            let elevator_id = setup_step.elevator as u8;
+            let target_floor = setup_step.target_floor;
+
+            async move {
+                rx.wait_for_state(elevator_id, Duration::from_secs(20), move |state| {
+                    state.direction == MotorDirection::Stop
+                        && state.floor == Some(target_floor)
+                        && !state.door_light
+                })
+                .await
+            }
+        });
+
+        try_join_all(steady_state_futures)
+            .await
+            .expect("Timed out waiting for setup steady state");
+
         trace_tx
             .send(OrchestratorEvent::SetupComplete.into())
-            .unwrap()
-    });
+            .unwrap();
+
+        for test_step in &test.steps {
+            match test_step {
+                FATStep::InjectOrder {
+                    order_type,
+                    elevator,
+                    floor,
+                } => {
+                    let connection = command_txs.get(*elevator).unwrap();
+                    connection
+                        .send(ElevatorCommand::PressButton {
+                            floor: *floor,
+                            order: *order_type,
+                            hold: false,
+                        })
+                        .await
+                        .unwrap();
+
+                    trace_tx
+                        .send(
+                            OrchestratorEvent::OrderInjected {
+                                elevator: *elevator,
+                                order: *order_type,
+                                floor: *floor,
+                            }
+                            .into(),
+                        )
+                        .unwrap();
+                }
+                FATStep::Wait { seconds } => {
+                    trace_tx.send(OrchestratorEvent::Wait.into()).unwrap();
+                    tokio::time::sleep(Duration::from_secs(*seconds)).await;
+                }
+            }
+        }
+
+        trace_tx
+            .send(OrchestratorEvent::TestComplete.into())
+            .unwrap();
+
+        Ok(())
+    })
 }
 
 #[tokio::main]
@@ -55,7 +120,7 @@ async fn main() {
         .map(|c| c.spawn_actor(trace_tx.clone()))
         .collect();
 
-    spawn_test_executor(test, command_txs, trace_tx);
+    spawn_test_executor(test, command_txs, trace_tx, trace_rx.resubscribe());
 
     trace::trace_logger(trace_rx).await;
 }

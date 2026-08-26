@@ -10,7 +10,7 @@ use thiserror::Error;
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct FATSetup {
     pub elevator: usize,
-    pub target_floor: usize,
+    pub target_floor: u8,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
@@ -20,8 +20,8 @@ pub enum FATStep {
         #[serde(rename = "type")]
         order_type: OrderType,
         #[serde(default)]
-        elevator: Option<usize>,
-        floor: usize,
+        elevator: usize,
+        floor: u8,
     },
     Wait {
         seconds: u64,
@@ -33,7 +33,7 @@ pub enum FATStep {
 pub enum FATVerification {
     CabOrderServed {
         elevator: usize,
-        floor: usize,
+        floor: u8,
         within_seconds: u64,
     },
 }

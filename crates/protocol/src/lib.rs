@@ -103,7 +103,7 @@ impl ElevatorState {
                 if self.lights[floor][order.index()] != current_state {
                     events.push(Event::OrderLight {
                         order,
-                        floor,
+                        floor: floor as u8,
                         on: current_state,
                     });
                 }
@@ -127,7 +127,7 @@ pub enum Event {
     },
     OrderLight {
         order: OrderType,
-        floor: usize,
+        floor: u8,
         on: bool,
     },
     FloorIndicator {
@@ -158,7 +158,7 @@ pub struct Observation {
     /// Monotonically increasing per simulator
     pub seq: u64,
     /// Elevator id
-    pub elevator: u8,
+    pub elevator_id: u8,
     /// Duration since the simulator started
     pub elapsed: Duration,
     /// Wall clock time of the event
@@ -169,7 +169,7 @@ pub struct Observation {
 
 impl Observation {
     #[must_use]
-    pub fn new(elevator: u8) -> Self {
+    pub fn new(elevator_id: u8) -> Self {
         let unix_us = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -178,7 +178,7 @@ impl Observation {
         Self {
             unix_us,
             seq: 0,
-            elevator,
+            elevator_id,
             elapsed: Duration::ZERO,
             event: Event::default(),
             state: ElevatorState::default(),
@@ -196,7 +196,7 @@ impl Observation {
 
         Self {
             seq: self.seq + 1,
-            elevator: self.elevator,
+            elevator_id: self.elevator_id,
             elapsed: self.elapsed + delta,
             unix_us: now,
             state: new_state.clone(),
@@ -210,12 +210,12 @@ pub enum ElevatorCommand {
     /// Presses an order button. Released automatically unless `hold` is set.
     PressButton {
         order: OrderType,
-        floor: usize,
+        floor: u8,
         hold: bool,
     },
     ReleaseButton {
         order: OrderType,
-        floor: usize,
+        floor: u8,
     },
     SetStopButton {
         pressed: bool,

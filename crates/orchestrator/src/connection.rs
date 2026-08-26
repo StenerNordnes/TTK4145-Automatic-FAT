@@ -105,11 +105,13 @@ impl ElevatorConnection {
 
     // ------------- Commands -----------------
 
-    fn send_order(&mut self, order: OrderType, floor: usize) {
-        let request: [u8; 4] = [10, order as u8, floor as u8, 0];
+    fn send_order(&mut self, order: OrderType, floor: u8) {
+        let request: [u8; 4] = [10, order as u8, floor, 0];
         // Fire and forget
         self.stream.try_write(&request).unwrap();
     }
+
+    // ----------------------------------------
 
     /// Build full elevator state
     async fn build_state(&mut self) -> ElevatorState {

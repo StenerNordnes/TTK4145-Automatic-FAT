@@ -1,6 +1,9 @@
-use elevator_protocol::{Observation, OrderType};
-use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::broadcast::{self, error::RecvError};
+use elevator_protocol::{ElevatorState, Observation, OrderType};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::{
+    sync::broadcast::{self, error::RecvError},
+    time::error::Elapsed,
+};
 
 #[derive(Debug, Clone)]
 pub enum TraceEntry {
@@ -24,11 +27,51 @@ impl From<OrchestratorEvent> for TraceEntry {
     }
 }
 
+pub trait RecieverExt {
+    fn wait_for_state<F>(
+        &mut self,
+        elevator_id: u8,
+        timeout: Duration,
+        predicate: F,
+    ) -> impl Future<Output = Result<bool, Elapsed>> + Send
+    where
+        F: Fn(&ElevatorState) -> bool + Send;
+}
+
+impl RecieverExt for broadcast::Receiver<TraceEntry> {
+    fn wait_for_state<F>(
+        &mut self,
+        elevator_id: u8,
+        timeout: Duration,
+        predicate: F,
+    ) -> impl Future<Output = Result<bool, Elapsed>> + Send
+    where
+        F: Fn(&ElevatorState) -> bool + Send,
+    {
+        tokio::time::timeout(timeout, async move {
+            loop {
+                if let Ok(TraceEntry::Observation(obs)) = self.recv().await
+                    && obs.elevator_id == elevator_id
+                    && predicate(&obs.state)
+                {
+                    return true;
+                }
+            }
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum OrchestratorEvent {
-    TestStart,
-    TestEnd,
+    /// Start of the FAT execution
+    Start,
+    /// End of the FAT execution
+    End,
+    /// End of the test steps
+    TestComplete,
+    /// End of the setup. Marks the start of the test steps execution
     SetupComplete,
+    Wait,
     OrderInjected {
         elevator: usize,
         order: OrderType,
@@ -42,7 +85,7 @@ pub async fn trace_logger(mut trace_rx: broadcast::Receiver<TraceEntry>) {
             Ok(TraceEntry::Orchestrator { unix_ms, event }) => println!("{event:?} - {unix_ms}"),
             Ok(TraceEntry::Observation(obs)) => println!(
                 "Elevator - {}; Event - {:?} - unix: {:?}",
-                obs.elevator, obs.event, obs.unix_us
+                obs.elevator_id, obs.event, obs.unix_us
             ),
             Err(RecvError::Lagged(n)) => eprintln!("\x1b[31mtrace gap: {n} entries dropped\x1b[0m"),
             Err(RecvError::Closed) => break,
