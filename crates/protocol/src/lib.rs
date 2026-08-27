@@ -223,8 +223,8 @@ pub enum ElevatorCommand {
     SetObstruction {
         active: bool,
     },
-    /// Manual motor override
+    /// Enable or disable motor function
     SetMotor {
-        direction: MotorDirection,
+        enabled: bool,
     },
 }

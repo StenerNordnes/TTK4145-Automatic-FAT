@@ -1,45 +1,105 @@
 use crate::TESTS_FOLDER;
 use elevator_protocol::OrderType;
 use serde::{Deserialize, Serialize};
+use serde_with::{DurationSeconds, serde_as};
 use std::{
     fs::{self},
     path::Path,
+    time::Duration,
 };
 use thiserror::Error;
 
+type Elevator = usize;
+type Floor = u8;
+
+// ---------- SETUP -------------------
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct FATSetup {
-    pub elevator: usize,
-    pub target_floor: u8,
+    pub elevator: Elevator,
+    pub target_floor: Floor,
 }
 
+// ---------- STEPS --------------------
+
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+#[serde(tag = "condition", rename_all = "snake_case")]
+pub enum WaitCondition {
+    AnyElevatorMoving,
+    AllIdle,
+    ElevatorMoving {
+        elevator: Elevator,
+    },
+    ElevatorAtFloor {
+        elevator: Elevator,
+        floor: Floor,
+    },
+    DoorOpen {
+        elevator: Elevator,
+        floor: Floor,
+    },
+    OrderLight {
+        // Can be omitted on hall orders
+        #[serde(default)]
+        elevator: Option<usize>,
+        order_type: OrderType,
+        floor: Floor,
+        on: bool,
+    },
+}
+
+#[serde_as]
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum FATStep {
     InjectOrder {
-        #[serde(rename = "type")]
         order_type: OrderType,
         #[serde(default)]
-        elevator: usize,
-        floor: u8,
+        elevator: Elevator,
+        floor: Floor,
+    },
+    SetObstruction {
+        elevator: Elevator,
+        active: bool,
+    },
+    SetMotor {
+        elevator: Elevator,
+        enabled: bool,
+    },
+    SetNetwork {
+        elevator: Elevator,
+        connected: bool,
+    },
+    SetStopButton {
+        elevator: Elevator,
+        pressed: bool,
     },
     Wait {
         seconds: u64,
     },
+    WaitFor {
+        until: WaitCondition,
+        #[serde(rename = "timeout_seconds")]
+        #[serde_as(as = "DurationSeconds<u64>")]
+        timeout: Duration,
+    },
 }
 
+// ----------- VERIFICATION ------------------
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 #[serde(tag = "spec", rename_all = "snake_case")]
 pub enum FATVerification {
     CabOrderServed {
-        elevator: usize,
-        floor: u8,
+        elevator: Elevator,
+        floor: Floor,
         within_seconds: u64,
     },
 }
 
+// --------------------------------------------
+
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct FATTest {
+    pub name: String,
     pub setup: Vec<FATSetup>,
     pub steps: Vec<FATStep>,
     pub verify: Vec<FATVerification>,
@@ -52,7 +112,7 @@ impl FATTest {
         Self::from_str(&contents)
     }
 
-    pub(crate) fn from_str(contents: &str) -> Result<Self, FATError> {
+    fn from_str(contents: &str) -> Result<Self, FATError> {
         serde_yaml::from_str(contents).map_err(FATError::ConfigLoadError)
     }
 }

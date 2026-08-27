@@ -1,10 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "fat-test.schema.json",
   "title": "FATTest",
   "description": "Factory Acceptance Test schema for elevator test orchestration",
   "type": "object",
-  "required": ["setup", "steps", "verify"],
+  "required": ["name", "setup", "steps"],
   "properties": {
+    "name": {
+      "type": "string",
+      "description": "Scenario identifier"
+    },
     "setup": {
       "type": "array",
       "description": "Initial elevator setup states before test execution",
@@ -14,7 +19,7 @@
     },
     "steps": {
       "type": "array",
-      "description": "Sequence of test execution steps",
+      "description": "Ordered actions to execute after setup completes",
       "items": {
         "$ref": "#/$defs/FATStep"
       }
@@ -22,6 +27,7 @@
     "verify": {
       "type": "array",
       "description": "List of verification assertions to validate test",
+      "default": [],
       "items": {
         "$ref": "#/$defs/FATVerification"
       }
@@ -31,18 +37,18 @@
   "$defs": {
     "FATSetup": {
       "type": "object",
-      "description": "Initial state for an elevator",
+      "description": "Initial position for one elevator",
       "required": ["elevator", "target_floor"],
       "properties": {
         "elevator": {
           "type": "integer",
           "minimum": 0,
-          "description": "Elevator ID/index"
+          "description": "Elevator index"
         },
         "target_floor": {
           "type": "integer",
           "minimum": 0,
-          "description": "Target floor the elevator starts at or moves towards initially"
+          "description": "Floor the elevator must be resting at before steps begin"
         }
       },
       "additionalProperties": false
@@ -52,21 +58,134 @@
       "description": "Order button call type",
       "enum": ["cab", "hall_up", "hall_down"]
     },
+    "Condition": {
+      "description": "A condition to wait for, evaluated against the live observation stream",
+      "oneOf": [
+        {
+          "title": "AnyElevatorMoving",
+          "type": "object",
+          "required": ["condition"],
+          "properties": {
+            "condition": {
+              "type": "string",
+              "const": "any_elevator_moving"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "ElevatorMoving",
+          "type": "object",
+          "required": ["condition", "elevator"],
+          "properties": {
+            "condition": {
+              "type": "string",
+              "const": "elevator_moving"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "DoorOpen",
+          "description": "Door lamp is lit. Omit elevator to match any elevator. Omit floor to match any floor.",
+          "type": "object",
+          "required": ["condition"],
+          "properties": {
+            "condition": {
+              "type": "string",
+              "const": "door_open"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "ElevatorAtFloor",
+          "type": "object",
+          "required": ["condition", "elevator", "floor"],
+          "properties": {
+            "condition": {
+              "type": "string",
+              "const": "elevator_at_floor"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "OrderLight",
+          "description": "An order button lamp reaches the given state. Omit elevator to match the lamp on any panel.",
+          "type": "object",
+          "required": ["condition", "order_type", "floor", "on"],
+          "properties": {
+            "condition": {
+              "type": "string",
+              "const": "order_light"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "order_type": {
+              "$ref": "#/$defs/OrderType"
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "AllIdle",
+          "description": "Every elevator is stopped with doors closed",
+          "type": "object",
+          "required": ["condition"],
+          "properties": {
+            "condition": {
+              "type": "string",
+              "const": "all_idle"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "FATStep": {
-      "description": "An action step to execute in the test scenario",
+      "description": "An action step to execute in the scenario",
       "oneOf": [
         {
           "title": "InjectOrder",
-          "description": "Injects an elevator order/call into the system",
+          "description": "Press an order button on a given elevator's panel",
           "type": "object",
-          "required": ["action", "type", "floor"],
+          "required": ["action", "order_type", "floor"],
           "properties": {
             "action": {
               "type": "string",
-              "const": "inject_order",
-              "description": "Action type: Inject Order"
+              "const": "inject_order"
             },
-            "type": {
+            "order_type": {
               "$ref": "#/$defs/OrderType"
             },
             "elevator": {
@@ -76,8 +195,7 @@
             },
             "floor": {
               "type": "integer",
-              "minimum": 0,
-              "description": "Floor where the order is called"
+              "minimum": 0
             }
           },
           "additionalProperties": false
@@ -90,13 +208,115 @@
           "properties": {
             "action": {
               "type": "string",
-              "const": "wait",
-              "description": "Action type: Wait"
+              "const": "wait"
             },
             "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "WaitFor",
+          "description": "Block until a condition holds",
+          "type": "object",
+          "required": ["action", "until", "timeout_seconds"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "wait_for"
+            },
+            "until": {
+              "$ref": "#/$defs/Condition"
+            },
+            "timeout_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Maximum time to wait in seconds"
+            },
+            "exclude": {
               "type": "integer",
               "minimum": 0,
-              "description": "Duration to wait in seconds"
+              "description": "Ignore observations from this elevator"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "SetObstruction",
+          "type": "object",
+          "required": ["action", "elevator", "active"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set_obstruction"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "active": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "SetStopButton",
+          "type": "object",
+          "required": ["action", "elevator", "pressed"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set_stop_button"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pressed": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "SetMotor",
+          "description": "Enable or disable the elevator motor.",
+          "type": "object",
+          "required": ["action", "elevator", "enabled"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set_motor"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "SetNetwork",
+          "description": "Attach or detach the student container from the elevator network",
+          "type": "object",
+          "required": ["action", "elevator", "connected"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set_network"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connected": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -108,29 +328,24 @@
       "oneOf": [
         {
           "title": "CabOrderServed",
-          "description": "Asserts that a cab order is served within a given duration",
           "type": "object",
           "required": ["spec", "elevator", "floor", "within_seconds"],
           "properties": {
             "spec": {
               "type": "string",
-              "const": "cab_order_served",
-              "description": "Specification: cab_order_served"
+              "const": "cab_order_served"
             },
             "elevator": {
               "type": "integer",
-              "minimum": 0,
-              "description": "Elevator ID that was expected to serve the order"
+              "minimum": 0
             },
             "floor": {
               "type": "integer",
-              "minimum": 0,
-              "description": "Floor where the cab order was placed"
+              "minimum": 0
             },
             "within_seconds": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Maximum allowed time in seconds for the order to be served"
+              "type": "number",
+              "minimum": 0
             }
           },
           "additionalProperties": false

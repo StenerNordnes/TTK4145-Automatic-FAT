@@ -11,4 +11,5 @@ tokio = { workspace = true }
 thiserror = { workspace = true }
 futures = { workspace = true }
 anyhow = { workspace = true }
+serde_with = { workspace = true }
 

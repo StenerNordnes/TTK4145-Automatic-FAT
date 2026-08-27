@@ -111,6 +111,16 @@ impl ElevatorConnection {
         self.stream.try_write(&request).unwrap();
     }
 
+    fn set_obstruction(&mut self, active: bool) {
+        let request = [17, active as u8, 0, 0];
+        self.stream.try_write(&request).unwrap();
+    }
+
+    fn set_motor(&mut self, enabled: bool) {
+        let request = [15, !enabled as u8, 0, 0];
+        self.stream.try_write(&request).unwrap();
+    }
+
     // ----------------------------------------
 
     /// Build full elevator state
@@ -195,13 +205,11 @@ impl ElevatorConnection {
 
                     Some(command) = command_rx.recv() => {
                         match command {
-                            ElevatorCommand::PressButton { order, floor, ..} => {
-                                self.send_order(order, floor);
-                            },
+                            ElevatorCommand::PressButton { order, floor, ..} => self.send_order(order, floor),
                             ElevatorCommand::ReleaseButton { .. } => eprintln!("ReleaseButton not implemented"),
                             ElevatorCommand::SetStopButton { .. } => eprintln!("SetStopButton not implemented"),
-                            ElevatorCommand::SetObstruction { .. } => eprintln!("SetObstruction not implemented"),
-                            ElevatorCommand::SetMotor { .. } => eprintln!("SetMotor not implemented"),
+                            ElevatorCommand::SetObstruction { active } => self.set_obstruction(active),
+                            ElevatorCommand::SetMotor { enabled } => self.set_motor(enabled),
                         }
                     }
                 }

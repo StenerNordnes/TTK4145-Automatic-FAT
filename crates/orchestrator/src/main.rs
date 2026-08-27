@@ -86,6 +86,31 @@ fn spawn_test_executor(
                     trace_tx.send(OrchestratorEvent::Wait.into()).unwrap();
                     tokio::time::sleep(Duration::from_secs(*seconds)).await;
                 }
+                FATStep::WaitFor { .. } => eprintln!("Wait for not implemented"),
+                FATStep::SetObstruction { elevator, active } => {
+                    let connection = command_txs.get(*elevator).unwrap();
+                    connection
+                        .send(ElevatorCommand::SetObstruction { active: *active })
+                        .await
+                        .unwrap();
+
+                    trace_tx
+                        .send(OrchestratorEvent::ObstructionSet { active: *active }.into())
+                        .unwrap();
+                }
+                FATStep::SetMotor { elevator, enabled } => {
+                    let connection = command_txs.get(*elevator).unwrap();
+                    connection
+                        .send(ElevatorCommand::SetMotor { enabled: *enabled })
+                        .await
+                        .unwrap();
+
+                    trace_tx
+                        .send(OrchestratorEvent::MotorSet { enabled: *enabled }.into())
+                        .unwrap();
+                }
+                FATStep::SetNetwork { .. } => eprintln!("Set network not implemented"),
+                FATStep::SetStopButton { .. } => eprintln!("Set stop button not implemented"),
             }
         }
 

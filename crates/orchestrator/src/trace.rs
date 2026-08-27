@@ -77,6 +77,13 @@ pub enum OrchestratorEvent {
         order: OrderType,
         floor: u8,
     },
+    /// The motor was either enabled or disabled
+    MotorSet {
+        enabled: bool,
+    },
+    ObstructionSet {
+        active: bool,
+    },
 }
 
 pub async fn trace_logger(mut trace_rx: broadcast::Receiver<TraceEntry>) {
