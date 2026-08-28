@@ -1,10 +1,12 @@
 use anyhow::Result;
 use elevator_orchestrator::connection::ElevatorHandle;
-use elevator_orchestrator::parser::{FATStep, FATTest};
+use elevator_orchestrator::parser::{FATStep, FATTest, WaitCondition};
 use elevator_orchestrator::trace::{self, OrchestratorEvent, TraceEntry};
 use elevator_orchestrator::{SIMULATOR_IPS, connection::ElevatorConnection};
 use elevator_protocol::{ElevatorCommand, ElevatorId, MotorDirection, OrderType};
+use futures::StreamExt;
 use futures::future::{join_all, try_join_all};
+use futures::stream::FuturesUnordered;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -42,7 +44,7 @@ async fn spawn_test_executor(
 
         let target_floor = target_setup.target_floor;
 
-        handle.wait_for_state(Duration::from_secs(10), move |state| {
+        handle.wait_for_state(Duration::from_secs(30), move |state| {
             state.direction == MotorDirection::Stop
                 && state.floor == Some(target_floor)
                 && !state.door_light
@@ -92,50 +94,87 @@ async fn spawn_test_executor(
                 trace_tx.send(OrchestratorEvent::Wait.into()).await.unwrap();
                 tokio::time::sleep(Duration::from_secs(*seconds)).await;
             }
-            FATStep::WaitFor { timeout, until } => {
-                //     match until {
-                //     WaitCondition::AnyElevatorMoving => {
-                //         let mut rx = trace_rx.resubscribe();
-                //         // Wait for the first elevator to change its direction
-                //         _ = rx
-                //             .wait_for_observation(*timeout, move |obs| {
-                //                 obs.state.direction != MotorDirection::Stop
-                //             })
-                //             .await;
-                //     }
-                //     WaitCondition::AllIdle => {
-                //         // Wait for steady state
-                //         // let steady_state_futures = test.setup.iter().map(|setup_step| {
-                //         //     let mut rx = trace_rx.resubscribe();
-                //         //     let elevator_id = setup_step.elevator as u8;
-                //         //     let target_floor = setup_step.target_floor;
+            FATStep::WaitFor { timeout, until } => match until {
+                WaitCondition::AnyElevatorMoving => {
+                    let mut wait_handles: FuturesUnordered<_> = handles
+                        .values_mut()
+                        .map(|handle| {
+                            handle.wait_for_state(*timeout, |state| {
+                                state.direction != MotorDirection::Stop
+                            })
+                        })
+                        .collect();
 
-                //         //     async move {
-                //         //         rx.wait_for_observation(Duration::from_secs(20), move |obs| {
-                //         //             obs.elevator_id == elevator_id
-                //         //                 && obs.state.direction == MotorDirection::Stop
-                //         //                 && obs.state.floor == Some(target_floor)
-                //         //                 && !obs.state.door_light
-                //         //         })
-                //         //         .await
-                //         //     }
-                //         // });
+                    // Wait only for the first future
+                    let res = wait_handles.next().await.unwrap();
+                    res.expect("Timed out waiting for AnyElevatorMoving");
+                }
+                WaitCondition::AllIdle => {
+                    let wait_handles = handles.values_mut().map(|handle| {
+                        handle.wait_for_state(*timeout, |state| {
+                            state.direction == MotorDirection::Stop
+                                && state.floor.is_some()
+                                && !state.door_light
+                                && state.lights.iter().flatten().all(|on| !on)
+                        })
+                    });
 
-                //         // try_join_all(steady_state_futures)
-                //         //     .await
-                //         //     .expect("Timed out waiting for setup steady state");
-                //     }
-                //     WaitCondition::ElevatorMoving { elevator } => todo!(),
-                //     WaitCondition::ElevatorAtFloor { elevator, floor } => todo!(),
-                //     WaitCondition::DoorOpen { elevator, floor } => todo!(),
-                //     WaitCondition::OrderLight {
-                //         elevator,
-                //         order_type,
-                //         floor,
-                //         on,
-                //     } => todo!(),
-                // }
-            }
+                    try_join_all(wait_handles)
+                        .await
+                        .expect("Timedout waiting for AllIdle");
+                }
+                WaitCondition::ElevatorMoving { elevator } => {
+                    let handle = handles.get_mut(elevator).unwrap();
+                    handle
+                        .wait_for_state(*timeout, |state| state.direction != MotorDirection::Stop)
+                        .await
+                        .unwrap();
+                }
+                WaitCondition::ElevatorAtFloor { elevator, floor } => {
+                    let handle = handles.get_mut(elevator).unwrap();
+                    handle
+                        .wait_for_state(*timeout, |state| state.floor == Some(*floor))
+                        .await
+                        .unwrap();
+                }
+                WaitCondition::DoorOpen { elevator, floor } => {
+                    let handle = handles.get_mut(elevator).unwrap();
+                    handle
+                        .wait_for_state(*timeout, |state| {
+                            state.floor == Some(*floor) && state.door_light
+                        })
+                        .await
+                        .unwrap();
+                }
+                WaitCondition::OrderLight {
+                    elevator,
+                    order_type,
+                    floor,
+                    on,
+                } => {
+                    if let Some(elevator) = elevator {
+                        let handle = handles.get_mut(elevator).unwrap();
+                        handle
+                            .wait_for_state(*timeout, |state| {
+                                state.lights[floor.index()][order_type.index()] == *on
+                            })
+                            .await
+                            .unwrap();
+                    } else {
+                        let mut wait_handles: FuturesUnordered<_> = handles
+                            .values_mut()
+                            .map(|handle| {
+                                handle.wait_for_state(*timeout, |state| {
+                                    state.lights[floor.index()][order_type.index()] == *on
+                                })
+                            })
+                            .collect();
+
+                        let res = wait_handles.next().await.unwrap();
+                        res.expect("Timed out waiting for OrderLight");
+                    }
+                }
+            },
             FATStep::SetObstruction { elevator, active } => {
                 let connection = handles.get(elevator).unwrap();
                 connection
@@ -177,7 +216,7 @@ async fn spawn_test_executor(
 
 #[tokio::main]
 async fn main() {
-    let test = FATTest::new("CAB-NORMAL.yml").expect("Could not read test file");
+    let test = FATTest::new("MOCK-ALL-ACTIONS.yml").expect("Could not read test file");
     let (trace_tx, trace_rx) = mpsc::channel::<TraceEntry>(100);
 
     let elevator_connections = try_join_all(

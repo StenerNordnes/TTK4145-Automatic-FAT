@@ -19,6 +19,12 @@ impl From<usize> for Floor {
     }
 }
 
+impl Floor {
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MotorDirection {
     Up,

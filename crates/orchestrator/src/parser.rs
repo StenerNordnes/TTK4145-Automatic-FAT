@@ -37,7 +37,7 @@ pub enum WaitCondition {
     OrderLight {
         // Can be omitted on hall orders
         #[serde(default)]
-        elevator: Option<usize>,
+        elevator: Option<ElevatorId>,
         order_type: OrderType,
         floor: Floor,
         on: bool,
