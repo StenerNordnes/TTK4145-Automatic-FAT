@@ -1,26 +1,51 @@
+use crate::NUM_FLOORS;
+use crate::trace::TraceEntry;
+use anyhow::{Context, Result};
 use elevator_protocol::{
-    ElevatorCommand, ElevatorState, Event, MotorDirection, Observation, OrderType,
+    ElevatorCommand, ElevatorId, ElevatorState, Event, Floor, MotorDirection, Observation,
+    OrderType,
 };
 use std::net::SocketAddrV4;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::NUM_FLOORS;
-use crate::trace::TraceEntry;
+pub struct ElevatorHandle {
+    pub id: ElevatorId,
+    pub state_rx: watch::Receiver<ElevatorState>,
+    pub command_tx: mpsc::Sender<ElevatorCommand>,
+}
+
+impl ElevatorHandle {
+    pub async fn wait_for_state(
+        &mut self,
+        timeout: Duration,
+        predicate: impl FnMut(&ElevatorState) -> bool,
+    ) -> Result<()> {
+        tokio::time::timeout(timeout, self.state_rx.wait_for(predicate))
+            .await
+            .with_context(|| "Timed out waiting for state")?
+            .with_context(|| "State channel closed")?;
+        Ok(())
+    }
+}
 
 #[derive(Debug)]
 pub struct ElevatorConnection {
     stream: TcpStream,
-    pub id: u8,
+    pub id: ElevatorId,
 }
 
 impl ElevatorConnection {
     pub async fn new(id: u8, addr: SocketAddrV4) -> std::io::Result<Self> {
         let stream = TcpStream::connect(addr).await?;
-        Ok(Self { id, stream })
+        stream.set_nodelay(true)?;
+        Ok(Self {
+            id: ElevatorId(id),
+            stream,
+        })
     }
 
     // --------- STATE GETTERS ----------------
@@ -34,12 +59,12 @@ impl ElevatorConnection {
     }
 
     /// Query the current floor sensor (None if between floors)
-    async fn get_floor(&mut self) -> Option<u8> {
+    async fn get_floor(&mut self) -> Option<Floor> {
         let request: [u8; 4] = [7, 0, 0, 0];
         let response = self.request_state(&request).await;
 
         if response[1] == 1 {
-            Some(response[2])
+            Some(Floor(response[2]))
         } else {
             None
         }
@@ -53,12 +78,12 @@ impl ElevatorConnection {
     }
 
     /// Query the floor indicator lamp (None if inactive)
-    async fn get_floor_lamp(&mut self) -> Option<u8> {
+    async fn get_floor_lamp(&mut self) -> Option<Floor> {
         let request: [u8; 4] = [11, 0, 0, 0];
         let response = self.request_state(&request).await;
 
         if response[1] == 1 {
-            Some(response[2])
+            Some(Floor(response[2]))
         } else {
             None
         }
@@ -105,8 +130,8 @@ impl ElevatorConnection {
 
     // ------------- Commands -----------------
 
-    fn send_order(&mut self, order: OrderType, floor: u8) {
-        let request: [u8; 4] = [10, order as u8, floor, 0];
+    fn send_order(&mut self, order: OrderType, floor: Floor) {
+        let request: [u8; 4] = [10, order as u8, floor.into(), 0];
         // Fire and forget
         self.stream.try_write(&request).unwrap();
     }
@@ -147,6 +172,7 @@ impl ElevatorConnection {
         }
 
         ElevatorState {
+            num_floors: *NUM_FLOORS,
             out_of_bounds,
             floor,
             direction,
@@ -158,11 +184,12 @@ impl ElevatorConnection {
         }
     }
 
-    pub fn spawn_actor(
-        mut self,
-        tx: broadcast::Sender<TraceEntry>,
-    ) -> mpsc::Sender<ElevatorCommand> {
+    pub async fn spawn_actor(mut self, tx: mpsc::Sender<TraceEntry>) -> ElevatorHandle {
+        let id = self.id;
         let (command_tx, mut command_rx) = mpsc::channel::<ElevatorCommand>(32);
+
+        let current_state = self.build_state().await;
+        let (state_tx, state_rx) = watch::channel(current_state);
 
         tokio::spawn(async move {
             let mut ticker = interval(Duration::from_millis(10));
@@ -174,6 +201,7 @@ impl ElevatorConnection {
                 Observation::new(self.id).increment(&current_state, Event::StartUp);
             if tx
                 .send(TraceEntry::Observation(prev_observation.clone()))
+                .await
                 .is_err()
             {
                 return;
@@ -183,6 +211,14 @@ impl ElevatorConnection {
                 tokio::select! {
                     _ = ticker.tick() => {
                         let current_state = self.build_state().await;
+
+                        state_tx.send_if_modified(|s| {
+                            if *s == current_state {
+                                return false;
+                            }
+                            *s = current_state.clone();
+                            true
+                        });
 
                         let events = prev_observation.state.diff_event(&current_state);
 
@@ -196,7 +232,7 @@ impl ElevatorConnection {
 
                         for event in events {
                             prev_observation = prev_observation.increment(&current_state, event);
-                            if tx.send(TraceEntry::Observation(prev_observation.clone())).is_err() {
+                            if tx.send(TraceEntry::Observation(prev_observation.clone())).await.is_err() {
                                 // Break the outer loop
                                 break 'actor;
                             }
@@ -215,6 +251,11 @@ impl ElevatorConnection {
                 }
             }
         });
-        command_tx
+
+        ElevatorHandle {
+            id,
+            state_rx,
+            command_tx,
+        }
     }
 }

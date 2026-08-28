@@ -1,6 +1,24 @@
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
+pub struct ElevatorId(pub u8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
+pub struct Floor(pub u8);
+
+impl From<Floor> for u8 {
+    fn from(floor: Floor) -> Self {
+        floor.0
+    }
+}
+
+impl From<usize> for Floor {
+    fn from(v: usize) -> Self {
+        Floor(v as u8)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MotorDirection {
     Up,
@@ -28,14 +46,15 @@ impl OrderType {
 /// The observable state of one simulated elevator.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ElevatorState {
-    pub floor: Option<u8>,
+    pub num_floors: usize,
+    pub floor: Option<Floor>,
     /// Current direction of the motor.
     pub direction: MotorDirection,
     /// Set when the elevator has run past an end stop switch.
     pub out_of_bounds: bool,
     pub door_light: bool,
     pub stop_light: bool,
-    pub floor_indicator: Option<u8>,
+    pub floor_indicator: Option<Floor>,
     /// Lamp state per floor, indexed by [`OrderType::index`].
     pub lights: Vec<[bool; OrderType::ALL.len()]>,
     pub client_connected: bool,
@@ -97,13 +116,13 @@ impl ElevatorState {
             events.push(Event::OutOfBounds);
         }
 
-        for floor in 0..self.lights.len() {
+        for floor in 0..self.num_floors {
             for order in OrderType::ALL {
                 let current_state = new_state.lights[floor][order.index()];
                 if self.lights[floor][order.index()] != current_state {
                     events.push(Event::OrderLight {
                         order,
-                        floor: floor as u8,
+                        floor: floor.into(),
                         on: current_state,
                     });
                 }
@@ -127,11 +146,11 @@ pub enum Event {
     },
     OrderLight {
         order: OrderType,
-        floor: u8,
+        floor: Floor,
         on: bool,
     },
     FloorIndicator {
-        floor: Option<u8>,
+        floor: Option<Floor>,
     },
     DoorLight {
         on: bool,
@@ -140,10 +159,10 @@ pub enum Event {
         on: bool,
     },
     FloorArrival {
-        floor: u8,
+        floor: Floor,
     },
     FloorDeparture {
-        floor: u8,
+        floor: Floor,
         direction: MotorDirection,
     },
     OutOfBounds,
@@ -158,7 +177,7 @@ pub struct Observation {
     /// Monotonically increasing per simulator
     pub seq: u64,
     /// Elevator id
-    pub elevator_id: u8,
+    pub elevator_id: ElevatorId,
     /// Duration since the simulator started
     pub elapsed: Duration,
     /// Wall clock time of the event
@@ -169,7 +188,7 @@ pub struct Observation {
 
 impl Observation {
     #[must_use]
-    pub fn new(elevator_id: u8) -> Self {
+    pub fn new(elevator_id: ElevatorId) -> Self {
         let unix_us = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -210,12 +229,12 @@ pub enum ElevatorCommand {
     /// Presses an order button. Released automatically unless `hold` is set.
     PressButton {
         order: OrderType,
-        floor: u8,
+        floor: Floor,
         hold: bool,
     },
     ReleaseButton {
         order: OrderType,
-        floor: u8,
+        floor: Floor,
     },
     SetStopButton {
         pressed: bool,

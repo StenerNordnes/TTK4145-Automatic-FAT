@@ -1,5 +1,5 @@
 use crate::TESTS_FOLDER;
-use elevator_protocol::OrderType;
+use elevator_protocol::{ElevatorId, Floor, OrderType};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSeconds, serde_as};
 use std::{
@@ -9,13 +9,10 @@ use std::{
 };
 use thiserror::Error;
 
-type Elevator = usize;
-type Floor = u8;
-
 // ---------- SETUP -------------------
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct FATSetup {
-    pub elevator: Elevator,
+    pub elevator: ElevatorId,
     pub target_floor: Floor,
 }
 
@@ -27,14 +24,14 @@ pub enum WaitCondition {
     AnyElevatorMoving,
     AllIdle,
     ElevatorMoving {
-        elevator: Elevator,
+        elevator: ElevatorId,
     },
     ElevatorAtFloor {
-        elevator: Elevator,
+        elevator: ElevatorId,
         floor: Floor,
     },
     DoorOpen {
-        elevator: Elevator,
+        elevator: ElevatorId,
         floor: Floor,
     },
     OrderLight {
@@ -54,23 +51,23 @@ pub enum FATStep {
     InjectOrder {
         order_type: OrderType,
         #[serde(default)]
-        elevator: Elevator,
+        elevator: ElevatorId,
         floor: Floor,
     },
     SetObstruction {
-        elevator: Elevator,
+        elevator: ElevatorId,
         active: bool,
     },
     SetMotor {
-        elevator: Elevator,
+        elevator: ElevatorId,
         enabled: bool,
     },
     SetNetwork {
-        elevator: Elevator,
+        elevator: ElevatorId,
         connected: bool,
     },
     SetStopButton {
-        elevator: Elevator,
+        elevator: ElevatorId,
         pressed: bool,
     },
     Wait {
@@ -89,7 +86,7 @@ pub enum FATStep {
 #[serde(tag = "spec", rename_all = "snake_case")]
 pub enum FATVerification {
     CabOrderServed {
-        elevator: Elevator,
+        elevator: ElevatorId,
         floor: Floor,
         within_seconds: u64,
     },
