@@ -1,4 +1,4 @@
-use crate::TESTS_FOLDER;
+use crate::CONFIG;
 use elevator_protocol::{ElevatorId, Floor, OrderType};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSeconds, serde_as};
@@ -66,6 +66,9 @@ pub enum FATStep {
         elevator: ElevatorId,
         connected: bool,
     },
+    SetPacketLoss {
+        percent: u8,
+    },
     SetStopButton {
         elevator: ElevatorId,
         pressed: bool,
@@ -104,7 +107,7 @@ pub struct FATTest {
 
 impl FATTest {
     pub fn new(file_name: &str) -> Result<Self, FATError> {
-        let file = Path::new(TESTS_FOLDER.as_str()).join(file_name);
+        let file = Path::new(&CONFIG.tests_folder).join(file_name);
         let contents = fs::read_to_string(&file)?;
         Self::from_str(&contents)
     }

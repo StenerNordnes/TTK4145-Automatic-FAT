@@ -320,6 +320,24 @@
             }
           },
           "additionalProperties": false
+        },
+        {
+          "title": "SetPacketLoss",
+          "description": "Set packet loss on the elevator network",
+          "type": "object",
+          "required": ["action", "percent"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set_packet_loss"
+            },
+            "percent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
         }
       ]
     },

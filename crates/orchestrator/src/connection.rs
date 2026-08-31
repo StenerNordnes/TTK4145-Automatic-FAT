@@ -1,4 +1,4 @@
-use crate::NUM_FLOORS;
+use crate::CONFIG;
 use crate::trace::TraceEntry;
 use anyhow::{Context, Result};
 use elevator_protocol::{
@@ -161,9 +161,9 @@ impl ElevatorConnection {
         let direction = self.get_motor_direction().await;
         let client_connected = self.get_client_connected().await;
 
-        let mut lights: Vec<[bool; 3]> = Vec::with_capacity(*NUM_FLOORS);
+        let mut lights: Vec<[bool; 3]> = Vec::with_capacity(CONFIG.num_floors);
 
-        for floor in 0..*NUM_FLOORS {
+        for floor in 0..CONFIG.num_floors {
             let mut floor_lights = [false; OrderType::ALL.len()];
             for (i, &order) in OrderType::ALL.iter().enumerate() {
                 floor_lights[i] = self.get_order_lamp(order, floor as u8).await;
@@ -172,7 +172,7 @@ impl ElevatorConnection {
         }
 
         ElevatorState {
-            num_floors: *NUM_FLOORS,
+            num_floors: CONFIG.num_floors,
             out_of_bounds,
             floor,
             direction,

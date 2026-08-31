@@ -1,3 +1,4 @@
+use crate::parser::WaitCondition;
 use elevator_protocol::{ElevatorId, Floor, Observation, OrderType};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -35,6 +36,14 @@ pub enum OrchestratorEvent {
     /// End of the setup. Marks the start of the test steps execution
     SetupComplete,
     Wait,
+    NetworkConnectionSet {
+        elevator: ElevatorId,
+        connected: bool,
+    },
+    PacketLossSet {
+        percent: u8,
+    },
+    WaitFor(WaitCondition),
     OrderInjected {
         elevator_id: ElevatorId,
         order: OrderType,

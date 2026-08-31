@@ -1,0 +1,181 @@
+use anyhow::{Context, Result};
+use bollard::Docker;
+use bollard::exec::StartExecResults;
+use bollard::models::ExecConfig;
+use bollard::models::{NetworkConnectRequest, NetworkDisconnectRequest};
+use bollard::plugin::ContainerSummary;
+use bollard::query_parameters::ListContainersOptionsBuilder;
+use elevator_protocol::ElevatorId;
+use futures::StreamExt;
+use futures::future::try_join_all;
+use std::collections::HashMap;
+
+/// Get [`elevator_protocol::ElevatorId`] from the container compose service label
+fn elevator_id(c: &ContainerSummary) -> Option<ElevatorId> {
+    c.labels
+        .as_ref()?
+        .get("com.docker.compose.service")?
+        .strip_prefix("elevator-")?
+        .parse::<u8>()
+        .ok()?
+        // Subtract as the elevators are 0-indexed
+        .checked_sub(1)
+        .map(ElevatorId)
+}
+
+#[derive(Clone)]
+pub struct ElevatorNetwork {
+    docker: Docker,
+    /// Container ID for each elevator.
+    containers: HashMap<ElevatorId, String>,
+    /// Network name for the elevator applications network `{PROJECT_NAME}_elevator_net`
+    network: String,
+}
+
+impl ElevatorNetwork {
+    pub async fn new(project: &str) -> Result<Self> {
+        let docker = Docker::connect_with_unix_defaults()?;
+
+        // Filter by project. The docker socket sees every stack on the host.
+        // Necessary when several compose stacks run on the same host
+        let filters = HashMap::from([(
+            "label",
+            vec![format!("com.docker.compose.project={project}")],
+        )]);
+
+        let found = docker
+            .list_containers(Some(
+                ListContainersOptionsBuilder::new()
+                    .filters(&filters)
+                    .build(),
+            ))
+            .await?;
+
+        let container_id_map: HashMap<ElevatorId, String> = found
+            .iter()
+            .filter_map(|c| Some((elevator_id(c)?, c.id.clone()?)))
+            .collect();
+
+        anyhow::ensure!(
+            !container_id_map.is_empty(),
+            "no elevator containers in project '{project}'"
+        );
+
+        let network = found
+            .iter()
+            .filter_map(|c| c.network_settings.as_ref()?.networks.as_ref())
+            .flat_map(|n| n.keys())
+            .find(|k| k.ends_with("_elevator_net"))
+            .cloned()
+            .context("no *_elevator_net attached to the elevator containers")?;
+
+        Ok(Self {
+            docker,
+            containers: container_id_map,
+            network,
+        })
+    }
+
+    /// Get container ID from [`ElevatorId`]
+    fn container_id(&self, id: &ElevatorId) -> Result<&str> {
+        self.containers
+            .get(id)
+            .map(String::as_str)
+            .with_context(|| format!("no container for {id:?}"))
+    }
+
+    /// Connect/disconnect an elevator from the `*_elevator_net` network
+    pub async fn set_connected(&self, id: &ElevatorId, connected: bool) -> Result<()> {
+        let container = self.container_id(id)?;
+
+        if connected {
+            self.docker
+                .connect_network(
+                    &self.network,
+                    NetworkConnectRequest {
+                        container: container.to_string(),
+                        endpoint_config: None,
+                    },
+                )
+                .await?;
+        } else {
+            self.docker
+                .disconnect_network(
+                    &self.network,
+                    NetworkDisconnectRequest {
+                        container: container.to_string(),
+                        force: Some(false),
+                    },
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Apply packet loss to every elevator interface on the `*_elevator_net`
+    /// network, using `tc` from `iproute2`.
+    pub async fn set_packet_loss(&self, percent: u8) -> Result<()> {
+        let tc = if percent == 0 {
+            // Removes the netem rule when percentage is 0
+            "tc qdisc del dev $dev root || true".to_string()
+        } else {
+            // Otherwise replace the netem rule
+            format!("tc qdisc replace dev $dev root netem loss {percent}%")
+        };
+
+        let commands = self.containers.values().map(async |cid| {
+            let ip = self.peer_ip(cid).await?;
+            self.docker_command(
+                cid,
+                // sets the network interface to the variable dev
+                &format!("dev=$(ip -o -4 addr show | awk '$4 ~ /^{ip}\\//{{print $2}}') && {tc}"),
+            )
+            .await
+        });
+
+        try_join_all(commands).await?;
+        Ok(())
+    }
+
+    /// Extract the ip of `container_id` on the network `self.network`.
+    async fn peer_ip(&self, container_id: &str) -> Result<String> {
+        self.docker
+            .inspect_container(container_id, None)
+            .await?
+            .network_settings
+            .and_then(|ns| ns.networks)
+            .and_then(|mut n| n.remove(&self.network))
+            .and_then(|e| e.ip_address)
+            .filter(|ip| !ip.is_empty())
+            .context("elevator is not attached to the elevator network")
+    }
+
+    /// Execute shell script in a docker container
+    async fn docker_command(&self, container_id: &str, script: &str) -> Result<()> {
+        let exec = self
+            .docker
+            .create_exec(
+                container_id,
+                ExecConfig {
+                    cmd: Some(vec!["sh".into(), "-c".into(), script.into()]),
+                    privileged: Some(true),
+                    user: Some("root".into()),
+                    attach_stdout: Some(true),
+                    attach_stderr: Some(true),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+        if let StartExecResults::Attached { mut output, .. } =
+            self.docker.start_exec(&exec.id, None).await?
+        {
+            // start_exec does not wait for command completion so drain the output before checking the exit_code
+            while output.next().await.is_some() {}
+        }
+
+        let status = self.docker.inspect_exec(&exec.id).await?;
+        anyhow::ensure!(status.exit_code == Some(0), "exec failed");
+        Ok(())
+    }
+}
