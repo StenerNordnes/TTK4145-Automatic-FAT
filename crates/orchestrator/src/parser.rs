@@ -82,6 +82,10 @@ pub enum FATStep {
         #[serde_as(as = "DurationSeconds<u64>")]
         timeout: Duration,
     },
+    SetAlive {
+        elevator: ElevatorId,
+        alive: bool,
+    },
 }
 
 // ----------- VERIFICATION ------------------

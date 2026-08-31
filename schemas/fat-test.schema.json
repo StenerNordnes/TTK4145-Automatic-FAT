@@ -338,6 +338,26 @@
             }
           },
           "additionalProperties": false
+        },
+        {
+          "title": "SetAlive",
+          "description": "Kill or resurrect an elevator container",
+          "type": "object",
+          "required": ["action", "alive"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set_alive"
+            },
+            "alive": {
+              "type": "boolean"
+            },
+            "elevator": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
         }
       ]
     },

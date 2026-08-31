@@ -257,6 +257,13 @@ async fn spawn_test_executor(
                     .await
                     .unwrap();
             }
+            FATStep::SetAlive { elevator, alive } => {
+                network.set_elevator_alive(elevator, *alive).await.unwrap();
+                trace_tx
+                    .send(OrchestratorEvent::SetAlive(*alive).into())
+                    .await
+                    .unwrap();
+            }
         }
     }
 

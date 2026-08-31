@@ -60,6 +60,7 @@ pub enum OrchestratorEvent {
     StopButtonSet {
         pressed: bool,
     },
+    SetAlive(bool),
 }
 
 pub fn trace_logger(mut trace_rx: mpsc::Receiver<TraceEntry>) {
