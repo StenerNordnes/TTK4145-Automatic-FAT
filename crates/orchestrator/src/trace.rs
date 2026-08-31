@@ -51,10 +51,14 @@ pub enum OrchestratorEvent {
     },
     /// The motor was either enabled or disabled
     MotorSet {
+        elevator: ElevatorId,
         enabled: bool,
     },
     ObstructionSet {
         active: bool,
+    },
+    StopButtonSet {
+        pressed: bool,
     },
 }
 

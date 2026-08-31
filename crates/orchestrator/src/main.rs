@@ -210,7 +210,13 @@ async fn spawn_test_executor(
                     .unwrap();
 
                 trace_tx
-                    .send(OrchestratorEvent::MotorSet { enabled: *enabled }.into())
+                    .send(
+                        OrchestratorEvent::MotorSet {
+                            elevator: *elevator,
+                            enabled: *enabled,
+                        }
+                        .into(),
+                    )
                     .await
                     .unwrap();
             }
@@ -238,7 +244,19 @@ async fn spawn_test_executor(
                     .await
                     .unwrap();
             }
-            FATStep::SetStopButton { .. } => eprintln!("Set stop button not implemented"),
+            FATStep::SetStopButton { elevator, pressed } => {
+                let connection = handles.get(elevator).unwrap();
+                connection
+                    .command_tx
+                    .send(ElevatorCommand::SetStopButton { pressed: *pressed })
+                    .await
+                    .unwrap();
+
+                trace_tx
+                    .send(OrchestratorEvent::StopButtonSet { pressed: *pressed }.into())
+                    .await
+                    .unwrap();
+            }
         }
     }
 

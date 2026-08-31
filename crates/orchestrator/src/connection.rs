@@ -146,6 +146,11 @@ impl ElevatorConnection {
         self.stream.try_write(&request).unwrap();
     }
 
+    fn set_stop_button(&mut self, pressed: bool) {
+        let request = [20, pressed.into(), 0, 0];
+        self.stream.try_write(&request).unwrap();
+    }
+
     // ----------------------------------------
 
     /// Build full elevator state
@@ -243,7 +248,7 @@ impl ElevatorConnection {
                         match command {
                             ElevatorCommand::PressButton { order, floor, ..} => self.send_order(order, floor),
                             ElevatorCommand::ReleaseButton { .. } => eprintln!("ReleaseButton not implemented"),
-                            ElevatorCommand::SetStopButton { .. } => eprintln!("SetStopButton not implemented"),
+                            ElevatorCommand::SetStopButton { pressed } => self.set_stop_button(pressed),
                             ElevatorCommand::SetObstruction { active } => self.set_obstruction(active),
                             ElevatorCommand::SetMotor { enabled } => self.set_motor(enabled),
                         }
