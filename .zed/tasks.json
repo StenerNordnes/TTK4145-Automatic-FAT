@@ -24,7 +24,7 @@
       "-t",
       "elevator-orchestrator",
       "-f",
-      "crates/orchestrator/Dockerfile",
+      "Dockerfile",
       "."
     ],
     "reveal": "always",

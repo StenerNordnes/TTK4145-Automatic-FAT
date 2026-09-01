@@ -1,3 +1,4 @@
+use crate::protocol::ElevatorId;
 use anyhow::{Context, Result};
 use bollard::Docker;
 use bollard::errors::Error::DockerResponseServerError;
@@ -8,12 +9,11 @@ use bollard::plugin::ContainerSummary;
 use bollard::query_parameters::{
     KillContainerOptionsBuilder, ListContainersOptionsBuilder, StartContainerOptions,
 };
-use elevator_protocol::ElevatorId;
 use futures::StreamExt;
 use futures::future::try_join_all;
 use std::collections::HashMap;
 
-/// Get [`elevator_protocol::ElevatorId`] from the container compose service label
+/// Get [`crate::protocol::ElevatorId`] from the container compose service label
 fn elevator_id(c: &ContainerSummary) -> Option<ElevatorId> {
     c.labels
         .as_ref()?
@@ -79,17 +79,17 @@ impl ElevatorNetwork {
         })
     }
 
-    /// Get container ID from [`elevator_protocol::ElevatorId`]
-    fn container_id(&self, id: &ElevatorId) -> Result<&str> {
+    /// Get container ID from [`crate::protocol::ElevatorId`]
+    fn container_id(&self, id: ElevatorId) -> Result<&str> {
         self.containers
-            .get(id)
+            .get(&id)
             .map(String::as_str)
             .with_context(|| format!("no container for {id:?}"))
     }
 
     /// Connect/disconnect an elevator from the `*_elevator_net` network
     pub async fn set_connected(&self, id: &ElevatorId, connected: bool) -> Result<()> {
-        let container = self.container_id(id)?;
+        let container = self.container_id(*id)?;
 
         if connected {
             self.docker
@@ -141,14 +141,14 @@ impl ElevatorNetwork {
     }
 
     pub async fn set_elevator_alive(&self, id: &ElevatorId, alive: bool) -> Result<()> {
-        let container = self.container_id(id)?;
+        let container = self.container_id(*id)?;
 
         if alive {
             let options = StartContainerOptions::default();
             match self.docker.start_container(container, Some(options)).await {
-                Ok(_) => {}
                 // Status code 304 indicates that the container is already started
-                Err(DockerResponseServerError {
+                Ok(())
+                | Err(DockerResponseServerError {
                     status_code: 304, ..
                 }) => {}
                 Err(e) => return Err(e.into()),
@@ -157,7 +157,7 @@ impl ElevatorNetwork {
             // SIGKILL container to kill immediately
             let options = KillContainerOptionsBuilder::new().signal("SIGKILL").build();
             match self.docker.kill_container(container, Some(options)).await {
-                Ok(_) => {}
+                Ok(()) => {}
                 // Status code 304/409 indicates that the container has already stopped or is not running
                 Err(DockerResponseServerError { status_code, .. })
                     if status_code == 409 || status_code == 304 => {}

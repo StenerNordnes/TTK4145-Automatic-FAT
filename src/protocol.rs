@@ -20,6 +20,7 @@ impl From<usize> for Floor {
 }
 
 impl Floor {
+    #[must_use]
     pub const fn index(self) -> usize {
         self.0 as usize
     }
@@ -44,7 +45,8 @@ pub enum OrderType {
 impl OrderType {
     pub const ALL: [OrderType; 3] = [OrderType::HallUp, OrderType::HallDown, OrderType::Cab];
 
-    pub fn index(self) -> usize {
+    #[must_use]
+    pub const fn index(self) -> usize {
         self as usize
     }
 }
@@ -70,13 +72,14 @@ impl ElevatorState {
     /// Returns a list of state update events based on the difference between two [`ElevatorState`]
     ///
     /// Empty list indicate no state change
+    #[must_use]
     pub fn diff_event(&self, new_state: &ElevatorState) -> Vec<Event> {
         let mut events = Vec::new();
 
         if self.client_connected != new_state.client_connected {
             events.push(Event::ClientConnection {
                 on: new_state.client_connected,
-            })
+            });
         }
 
         if self.direction != new_state.direction {
@@ -211,6 +214,7 @@ impl Observation {
     }
 
     /// Increment observation to next sequence
+    #[must_use]
     pub fn increment(self, new_state: &ElevatorState, event: Event) -> Self {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

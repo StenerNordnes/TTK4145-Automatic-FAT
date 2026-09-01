@@ -1,5 +1,5 @@
 use crate::parser::WaitCondition;
-use elevator_protocol::{ElevatorId, Floor, Observation, OrderType};
+use crate::protocol::{ElevatorId, Floor, Observation, OrderType};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
@@ -70,7 +70,7 @@ pub fn trace_logger(mut trace_rx: mpsc::Receiver<TraceEntry>) {
         loop {
             match trace_rx.recv().await {
                 Some(TraceEntry::Orchestrator { unix_us, event }) => {
-                    println!("{event:?} - {unix_us}")
+                    println!("{event:?} - {unix_us}");
                 }
                 Some(TraceEntry::Observation(obs)) => println!(
                     "Elevator - {:?}; Event - {:?} - unix: {:?}",

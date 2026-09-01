@@ -1,9 +1,0 @@
-[package]
-name = "elevator-simulator"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-elevator-protocol = { path = "../protocol" }
-serde = { workspace = true }
-thiserror = { workspace = true }

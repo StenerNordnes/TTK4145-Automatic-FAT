@@ -1,5 +1,5 @@
 use crate::CONFIG;
-use elevator_protocol::{ElevatorId, Floor, OrderType};
+use crate::protocol::{ElevatorId, Floor, OrderType};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSeconds, serde_as};
 use std::{

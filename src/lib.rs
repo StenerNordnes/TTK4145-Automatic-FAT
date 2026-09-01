@@ -2,6 +2,7 @@ use std::{net::SocketAddrV4, sync::LazyLock};
 pub mod connection;
 pub mod network;
 pub mod parser;
+pub mod protocol;
 pub mod trace;
 
 pub const SIMULATOR_EXTERNAL_PORT: u16 = 12346;

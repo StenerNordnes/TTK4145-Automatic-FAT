@@ -1,10 +1,10 @@
 use crate::CONFIG;
-use crate::trace::TraceEntry;
-use anyhow::{Context, Result};
-use elevator_protocol::{
+use crate::protocol::{
     ElevatorCommand, ElevatorId, ElevatorState, Event, Floor, MotorDirection, Observation,
     OrderType,
 };
+use crate::trace::TraceEntry;
+use anyhow::{Context, Result};
 use std::net::SocketAddrV4;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

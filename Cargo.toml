@@ -1,28 +1,21 @@
-[workspace]
-members = [
-    "crates/protocol",
-    "crates/simulator",
-    "crates/orchestrator",
-]
-resolver = "2"
-
-[workspace.package]
+[package]
+name = "elevator-orchestrator"
 version = "0.1.0"
 edition = "2024"
 
-[workspace.dependencies]
+[dependencies]
 serde = { version = "1.0", features = ["derive"] }
-tokio = { version = "1", features = ["full"] }
-serde_json = "1.0"
-serde_with = "3.12"
 serde_yaml = "0.9"
+serde_with = "3.12"
+tokio = { version = "1", features = ["full"] }
 thiserror = "1.0"
-libc = "0.2"
 futures = "0.3.34"
+futures-util = "0.3.34"
 anyhow = "1.0"
+bollard = "0.21.1"
+dotenvy = "0.15.7"
 
-
-[workspace.lints.clippy]
+[lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 too_many_lines = "allow"
 cast_possible_truncation = "allow"
@@ -30,3 +23,4 @@ cast_sign_loss = "allow"
 cast_precision_loss = "allow"
 cast_lossless = "allow"
 cast_possible_wrap = "allow"
+missing_errors_doc = "allow"

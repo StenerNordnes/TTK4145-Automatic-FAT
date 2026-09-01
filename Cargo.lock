@@ -249,7 +249,6 @@ dependencies = [
  "anyhow",
  "bollard",
  "dotenvy",
- "elevator-protocol",
  "futures",
  "futures-util",
  "serde",
@@ -257,22 +256,6 @@ dependencies = [
  "serde_yaml",
  "thiserror 1.0.69",
  "tokio",
-]
-
-[[package]]
-name = "elevator-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "elevator-simulator"
-version = "0.1.0"
-dependencies = [
- "elevator-protocol",
- "serde",
- "thiserror 1.0.69",
 ]
 
 [[package]]
