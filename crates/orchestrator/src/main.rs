@@ -197,7 +197,13 @@ async fn spawn_test_executor(
                     .unwrap();
 
                 trace_tx
-                    .send(OrchestratorEvent::ObstructionSet { active: *active }.into())
+                    .send(
+                        OrchestratorEvent::ObstructionSet {
+                            elevator: *elevator,
+                            active: *active,
+                        }
+                        .into(),
+                    )
                     .await
                     .unwrap();
             }
@@ -253,7 +259,13 @@ async fn spawn_test_executor(
                     .unwrap();
 
                 trace_tx
-                    .send(OrchestratorEvent::StopButtonSet { pressed: *pressed }.into())
+                    .send(
+                        OrchestratorEvent::StopButtonSet {
+                            elevator: *elevator,
+                            pressed: *pressed,
+                        }
+                        .into(),
+                    )
                     .await
                     .unwrap();
             }

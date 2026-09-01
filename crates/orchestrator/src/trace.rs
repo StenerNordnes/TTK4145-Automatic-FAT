@@ -7,21 +7,21 @@ use tokio::sync::mpsc;
 pub enum TraceEntry {
     Observation(Observation),
     Orchestrator {
-        unix_ms: u128,
+        unix_us: u128,
         event: OrchestratorEvent,
     },
 }
 
 impl From<OrchestratorEvent> for TraceEntry {
     fn from(event: OrchestratorEvent) -> Self {
-        let unix_ms = SystemTime::now()
+        let unix_us = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             // as millis was not granular enough to differentiate between fast
             // orchestrator events
             .as_micros();
 
-        Self::Orchestrator { unix_ms, event }
+        Self::Orchestrator { unix_us, event }
     }
 }
 
@@ -55,9 +55,11 @@ pub enum OrchestratorEvent {
         enabled: bool,
     },
     ObstructionSet {
+        elevator: ElevatorId,
         active: bool,
     },
     StopButtonSet {
+        elevator: ElevatorId,
         pressed: bool,
     },
     SetAlive(bool),
@@ -67,8 +69,8 @@ pub fn trace_logger(mut trace_rx: mpsc::Receiver<TraceEntry>) {
     tokio::spawn(async move {
         loop {
             match trace_rx.recv().await {
-                Some(TraceEntry::Orchestrator { unix_ms, event }) => {
-                    println!("{event:?} - {unix_ms}")
+                Some(TraceEntry::Orchestrator { unix_us, event }) => {
+                    println!("{event:?} - {unix_us}")
                 }
                 Some(TraceEntry::Observation(obs)) => println!(
                     "Elevator - {:?}; Event - {:?} - unix: {:?}",
