@@ -2,13 +2,12 @@ use anyhow::Result;
 use elevator_orchestrator::CONFIG;
 use elevator_orchestrator::connection::ElevatorConnection;
 use elevator_orchestrator::connection::ElevatorHandle;
+use elevator_orchestrator::connection::ElevatorHandleMapExt;
 use elevator_orchestrator::network::ElevatorNetwork;
 use elevator_orchestrator::parser::{FATStep, FATTest, WaitCondition};
 use elevator_orchestrator::protocol::{ElevatorCommand, ElevatorId, MotorDirection, OrderType};
 use elevator_orchestrator::trace::{self, OrchestratorEvent, TraceEntry};
-use futures::StreamExt;
 use futures::future::{join_all, try_join_all};
-use futures::stream::FuturesUnordered;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -106,18 +105,10 @@ async fn spawn_test_executor(
 
                 match until {
                     WaitCondition::AnyElevatorMoving => {
-                        let mut wait_handles: FuturesUnordered<_> = handles
-                            .values_mut()
-                            .map(|handle| {
-                                handle.wait_for_state(*timeout, |state| {
-                                    state.direction != MotorDirection::Stop
-                                })
-                            })
-                            .collect();
-
-                        // Wait only for the first future
-                        let res = wait_handles.next().await.unwrap();
-                        res.expect("Timed out waiting for AnyElevatorMoving");
+                        handles
+                            .race_for(*timeout, |state| state.direction != MotorDirection::Stop)
+                            .await
+                            .expect("Timed out waiting for AnyElevatorMoving");
                     }
                     WaitCondition::AllIdle => {
                         let wait_handles = handles.values_mut().map(|handle| {
@@ -173,17 +164,12 @@ async fn spawn_test_executor(
                                 .await
                                 .unwrap();
                         } else {
-                            let mut wait_handles: FuturesUnordered<_> = handles
-                                .values_mut()
-                                .map(|handle| {
-                                    handle.wait_for_state(*timeout, |state| {
-                                        state.lights[floor.index()][order_type.index()] == *on
-                                    })
+                            handles
+                                .race_for(*timeout, |state| {
+                                    state.lights[floor.index()][order_type.index()] == *on
                                 })
-                                .collect();
-
-                            let res = wait_handles.next().await.unwrap();
-                            res.expect("Timed out waiting for OrderLight");
+                                .await
+                                .expect("Timed out waiting for OrderLight");
                         }
                     }
                 }
