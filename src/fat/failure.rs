@@ -7,6 +7,3 @@ pub enum FATError {
     #[error("Failed to parse test configuration file: {0}")]
     ConfigLoadError(#[source] serde_yaml::Error),
 }
-
-pub struct Failure;
-pub struct StepError;

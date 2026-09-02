@@ -57,6 +57,10 @@ steps:
     elevator: 1
     floor: 1
 
+  # Only wait on the lamp, not also on any_elevator_moving: the motor starting
+  # and the hall lamp lighting are near-simultaneous effects of the same
+  # injection, in no guaranteed order. Two sequential edge-triggered waits race
+  # each other -- whichever runs second misses its edge and times out.
   - action: wait_for
     until:
       condition: order_light
@@ -64,11 +68,6 @@ steps:
       floor: 1
       on: true
     timeout_seconds: 5
-
-  - action: wait_for
-    until:
-      condition: any_elevator_moving
-    timeout_seconds: 10
 
   # --- set_motor -----------------------------------------
   # - action: set_motor

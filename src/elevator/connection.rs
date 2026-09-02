@@ -159,6 +159,7 @@ impl ElevatorConnection {
         }
 
         ElevatorState {
+            id: self.id,    
             num_floors: CONFIG.num_floors,
             out_of_bounds,
             floor,

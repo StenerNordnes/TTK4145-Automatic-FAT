@@ -2,6 +2,7 @@ use crate::{
     fat::WaitCondition,
     protocol::{ElevatorId, Floor, Observation, OrderType},
 };
+use anyhow::{Context, Result};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
@@ -67,21 +68,53 @@ pub enum OrchestratorEvent {
     SetAlive(bool),
 }
 
-pub fn trace_logger(mut trace_rx: mpsc::Receiver<TraceEntry>) {
-    tokio::spawn(async move {
-        loop {
-            match trace_rx.recv().await {
-                Some(TraceEntry::Orchestrator { unix_us, event }) => {
-                    println!("{event:?} - {unix_us}");
-                }
-                Some(TraceEntry::Observation(obs)) => println!(
-                    "Elevator - {:?}; Event - {:?} - unix: {:?}",
-                    obs.elevator_id, obs.event, obs.unix_us
-                ),
-                None => {
-                    break;
-                }
-            }
+pub struct Tracer {
+    trace_tx: mpsc::Sender<TraceEntry>,
+    trace_rx: Option<mpsc::Receiver<TraceEntry>>,
+}
+
+impl Tracer {
+    #[must_use]
+    pub fn new() -> Self {
+        let (trace_tx, trace_rx) = mpsc::channel::<TraceEntry>(100);
+        Self {
+            trace_tx,
+            trace_rx: Some(trace_rx),
         }
-    });
+    }
+    pub async fn emit(&self, event: OrchestratorEvent) -> Result<()> {
+        self.trace_tx
+            .send(event.into())
+            .await
+            .context("trace channel closed")
+    }
+
+    #[must_use]
+    pub fn get_sender(&self) -> mpsc::Sender<TraceEntry> {
+        self.trace_tx.clone()
+    }
+
+    pub fn spawn_logger(&mut self) {
+        if let Some(mut rx) = self.trace_rx.take() {
+            tokio::spawn(async move {
+                while let Some(entry) = rx.recv().await {
+                    match entry {
+                        TraceEntry::Orchestrator { unix_us, event } => {
+                            println!("{event:?} - {unix_us}");
+                        }
+                        TraceEntry::Observation(obs) => println!(
+                            "Elevator - {:?}; Event - {:?} - unix: {:?}",
+                            obs.elevator_id, obs.event, obs.unix_us
+                        ),
+                    }
+                }
+            });
+        }
+    }
+}
+
+impl Default for Tracer {
+    fn default() -> Self {
+        Self::new()
+    }
 }

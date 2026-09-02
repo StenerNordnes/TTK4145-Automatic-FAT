@@ -54,6 +54,7 @@ impl OrderType {
 /// The observable state of one simulated elevator.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ElevatorState {
+    pub id: ElevatorId,
     pub num_floors: usize,
     pub floor: Option<Floor>,
     /// Current direction of the motor.
