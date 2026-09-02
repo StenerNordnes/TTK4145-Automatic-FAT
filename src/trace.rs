@@ -1,5 +1,7 @@
-use crate::parser::WaitCondition;
-use crate::protocol::{ElevatorId, Floor, Observation, OrderType};
+use crate::{
+    fat::WaitCondition,
+    protocol::{ElevatorId, Floor, Observation, OrderType},
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 

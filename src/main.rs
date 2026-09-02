@@ -1,10 +1,8 @@
 use anyhow::Result;
-use elevator_orchestrator::CONFIG;
-use elevator_orchestrator::connection::ElevatorConnection;
-use elevator_orchestrator::connection::ElevatorHandle;
-use elevator_orchestrator::connection::ElevatorHandleMapExt;
+use elevator_orchestrator::config::CONFIG;
+use elevator_orchestrator::elevator::{ElevatorConnection, ElevatorHandle, ElevatorHandleMapExt};
+use elevator_orchestrator::fat::{FATStep, FATTest, WaitCondition};
 use elevator_orchestrator::network::ElevatorNetwork;
-use elevator_orchestrator::parser::{FATStep, FATTest, WaitCondition};
 use elevator_orchestrator::protocol::{ElevatorCommand, ElevatorId, MotorDirection, OrderType};
 use elevator_orchestrator::trace::{self, OrchestratorEvent, TraceEntry};
 use futures::future::{join_all, try_join_all};
@@ -283,7 +281,7 @@ async fn main() {
             .simulator_ips
             .iter()
             .enumerate()
-            .map(|(id, &addr)| ElevatorConnection::new(id as u8, addr)),
+            .map(ElevatorConnection::new),
     )
     .await
     .unwrap();
