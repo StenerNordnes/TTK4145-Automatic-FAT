@@ -58,25 +58,29 @@ impl WaitCondition {
                 .map(|()| None)
                 .context("Timedout waiting for AllIdle"),
 
-            WaitCondition::ElevatorMoving { elevator } => harness
+            WaitCondition::ElevatorMoving { elevator: id } => harness
                 .fleet
-                .wait_for_elevator(timeout, elevator, |state| {
-                    state.direction != MotorDirection::Stop
-                })
+                .wait_for_elevator(timeout, id, |state| state.direction != MotorDirection::Stop)
                 .await
                 .map(|()| None)
                 .context("Timed out waiting for ElevatorMoving"),
 
-            WaitCondition::ElevatorAtFloor { elevator, floor } => harness
+            WaitCondition::ElevatorAtFloor {
+                elevator: id,
+                floor,
+            } => harness
                 .fleet
-                .wait_for_elevator(timeout, elevator, |state| state.floor == Some(*floor))
+                .wait_for_elevator(timeout, id, |state| state.floor == Some(*floor))
                 .await
                 .map(|()| None)
                 .context("Timed out waiting for ElevatorAtFloor"),
 
-            WaitCondition::DoorOpen { elevator, floor } => harness
+            WaitCondition::DoorOpen {
+                elevator: id,
+                floor,
+            } => harness
                 .fleet
-                .wait_for_elevator(timeout, elevator, |state| {
+                .wait_for_elevator(timeout, id, |state| {
                     state.floor == Some(*floor) && state.door_light
                 })
                 .await

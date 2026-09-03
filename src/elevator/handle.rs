@@ -43,8 +43,7 @@ impl ElevatorHandle {
                 was_matching = matched;
             }
         })
-        .await
-        .context("timed out waiting for transition")?
+        .await?
         .context("state channel closed")
     }
 }

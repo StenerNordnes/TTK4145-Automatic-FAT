@@ -32,11 +32,53 @@ impl FATTest {
     pub fn new(file_name: &str) -> Result<Self, FATError> {
         let file = Path::new(&CONFIG.tests_folder).join(file_name);
         let contents = fs::read_to_string(&file)?;
-        Self::from_str(&contents)
+        let test = Self::from_str(&contents)?;
+        test.validate()
     }
 
     fn from_str(contents: &str) -> Result<Self, FATError> {
         serde_yaml::from_str(contents).map_err(FATError::ConfigLoadError)
+    }
+
+    fn validate(self) -> Result<Self, FATError> {
+        let mut errors = Vec::new();
+
+        for setup in &self.setup {
+            if setup.target_floor.index() >= CONFIG.num_floors {
+                errors.push(FATError::InvalidFloor {
+                    floor: setup.target_floor.index(),
+                    max_floors: CONFIG.num_floors,
+                });
+            }
+        }
+
+        let invalid_steps = self.steps.iter().filter_map(|step| match step {
+            FATStep::InjectOrder {
+                order_type,
+                elevator,
+                floor,
+            } if *order_type == OrderType::HallDown && floor.index() == 0
+                || *order_type == OrderType::HallUp && floor.index() == CONFIG.num_floors
+                || floor.index() >= CONFIG.num_floors =>
+            {
+                Some(FATError::InvalidOrder {
+                    order_type: *order_type,
+                    floor: *floor,
+                })
+            }
+            FATStep::SetPacketLoss { percent } if *percent > 100 => {
+                Some(FATError::InvalidPacketLoss { percent: *percent })
+            }
+            _ => None,
+        });
+
+        errors.extend(invalid_steps);
+
+        if !errors.is_empty() {
+            return Err(FATError::ValidationErrors(errors));
+        }
+
+        Ok(self)
     }
 
     pub async fn run_setup(&self, harness: &mut Harness) -> Result<()> {
