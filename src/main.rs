@@ -38,11 +38,7 @@ async fn main() -> Result<()> {
     tracer.spawn_logger();
 
     let network = ElevatorNetwork::new(&CONFIG.compose_project).await.unwrap();
-    let mut harness = Harness {
-        fleet: fleet.into(),
-        network,
-        tracer,
-    };
+    let mut harness = Harness::new(fleet.into(), network, tracer);
 
     run_all(&mut harness).await
 }

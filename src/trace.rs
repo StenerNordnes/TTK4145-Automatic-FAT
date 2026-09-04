@@ -1,5 +1,5 @@
 use crate::{
-    fat::WaitCondition,
+    fat::{ElevatorRef, WaitCondition},
     protocol::{ElevatorId, Floor, Observation, OrderType},
 };
 use anyhow::{Context, Result};
@@ -66,6 +66,10 @@ pub enum OrchestratorEvent {
         pressed: bool,
     },
     SetAlive(bool),
+    Captured {
+        name: ElevatorRef,
+        elevator: ElevatorId,
+    },
 }
 
 pub struct Tracer {

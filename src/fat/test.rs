@@ -1,6 +1,6 @@
 use crate::{
     config::CONFIG,
-    fat::{FATError, FATStep, verification::FATVerification},
+    fat::{ElevatorRef, FATError, FATStep, WaitCondition, verification::FATVerification},
     harness::Harness,
     protocol::{ElevatorCommand, ElevatorId, Floor, MotorDirection, OrderType},
     trace::OrchestratorEvent,
@@ -9,6 +9,7 @@ use crate::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs::{self},
     path::Path,
     time::Duration,
@@ -32,15 +33,15 @@ impl FATTest {
     pub fn new(file_name: &str) -> Result<Self, FATError> {
         let file = Path::new(&CONFIG.tests_folder).join(file_name);
         let contents = fs::read_to_string(&file)?;
-        let test = Self::from_str(&contents)?;
+        let test = Self::from_string(&contents)?;
         test.validate()
     }
 
-    fn from_str(contents: &str) -> Result<Self, FATError> {
+    pub fn from_string(contents: &str) -> Result<Self, FATError> {
         serde_yaml::from_str(contents).map_err(FATError::ConfigLoadError)
     }
 
-    fn validate(self) -> Result<Self, FATError> {
+    pub fn validate(self) -> Result<Self, FATError> {
         let mut errors = Vec::new();
 
         for setup in &self.setup {
@@ -52,27 +53,120 @@ impl FATTest {
             }
         }
 
-        let invalid_steps = self.steps.iter().filter_map(|step| match step {
-            FATStep::InjectOrder {
-                order_type,
-                elevator,
-                floor,
-            } if *order_type == OrderType::HallDown && floor.index() == 0
-                || *order_type == OrderType::HallUp && floor.index() == CONFIG.num_floors
-                || floor.index() >= CONFIG.num_floors =>
-            {
-                Some(FATError::InvalidOrder {
-                    order_type: *order_type,
-                    floor: *floor,
+        let mut variable_bindings = HashMap::new();
+
+        for (index, step) in self.steps.iter().enumerate() {
+            match step {
+                FATStep::InjectOrder {
+                    order_type,
+                    elevator,
+                    floor,
+                    ..
+                } => {
+                    if *order_type == OrderType::HallDown && floor.index() == 0
+                        || *order_type == OrderType::HallUp && floor.index() == CONFIG.num_floors
+                        || floor.index() >= CONFIG.num_floors
+                    {
+                        errors.push(FATError::InvalidOrder {
+                            order_type: *order_type,
+                            floor: *floor,
+                        });
+                    }
+
+                    if let ElevatorRef::Variable(var) = elevator {
+                        *variable_bindings.entry(var).or_insert(0) += 1;
+                    }
+                }
+                FATStep::SetObstruction { elevator, .. }
+                | FATStep::SetMotor { elevator, .. }
+                | FATStep::SetNetwork { elevator, .. }
+                | FATStep::SetStopButton { elevator, .. }
+                | FATStep::SetAlive { elevator, .. } => {
+                    if let ElevatorRef::Variable(var) = elevator {
+                        *variable_bindings.entry(var).or_insert(0) += 1;
+                    }
+                }
+                FATStep::SetPacketLoss { percent, .. } => {
+                    if *percent > 100 {
+                        errors.push(FATError::InvalidPacketLoss { percent: *percent });
+                    }
+                }
+                FATStep::WaitFor {
+                    exclude,
+                    until,
+                    capture_as,
+                    ..
+                } => {
+                    if let Some(ElevatorRef::Variable(var)) = capture_as {
+                        *variable_bindings.entry(var).or_insert(0) += 1;
+                    }
+                    if let Some(ex) = exclude
+                        && let Some(capt_as) = capture_as
+                        && ex == capt_as
+                    {
+                        errors.push(FATError::DuplicateBinding {
+                            name: format!("{capt_as:?}"),
+                            location: format!("step {index}"),
+                        });
+                    }
+
+                    match until {
+                        WaitCondition::AnyElevatorMoving | WaitCondition::AllIdle => {}
+                        WaitCondition::ElevatorAtFloor { elevator, floor }
+                        | WaitCondition::DoorOpen { elevator, floor } => {
+                            if floor.index() >= CONFIG.num_floors {
+                                errors.push(FATError::InvalidFloor {
+                                    floor: floor.index(),
+                                    max_floors: CONFIG.num_floors,
+                                });
+                            }
+
+                            if let ElevatorRef::Variable(var) = elevator {
+                                *variable_bindings.entry(var).or_insert(0) += 1;
+                            }
+                        }
+                        WaitCondition::ElevatorMoving { elevator } => {
+                            if let ElevatorRef::Variable(var) = elevator {
+                                *variable_bindings.entry(var).or_insert(0) += 1;
+                            }
+                        }
+                        WaitCondition::OrderLight {
+                            elevator,
+                            order_type,
+                            floor,
+                            ..
+                        } => {
+                            if *order_type == OrderType::HallDown && floor.index() == 0
+                                || *order_type == OrderType::HallUp
+                                    && floor.index() == CONFIG.num_floors
+                                || floor.index() >= CONFIG.num_floors
+                            {
+                                errors.push(FATError::InvalidOrder {
+                                    order_type: *order_type,
+                                    floor: *floor,
+                                });
+                            }
+                            if let Some(ElevatorRef::Variable(var)) = elevator {
+                                *variable_bindings.entry(var).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                }
+                FATStep::Wait { .. } => {}
+            }
+        }
+
+        let binding_errors = variable_bindings.iter().filter_map(|(&binding, count)| {
+            if *count == 1 {
+                Some(FATError::UnboundVariable {
+                    name: binding.clone(),
                 })
+            } else {
+                None
             }
-            FATStep::SetPacketLoss { percent } if *percent > 100 => {
-                Some(FATError::InvalidPacketLoss { percent: *percent })
-            }
-            _ => None,
         });
 
-        errors.extend(invalid_steps);
+        errors.extend(binding_errors);
 
         if !errors.is_empty() {
             return Err(FATError::ValidationErrors(errors));
@@ -129,11 +223,15 @@ impl FATTest {
                     order_type,
                     elevator,
                     floor,
+                    capture_time_as,
                 } => {
+                    let id = harness.resolve_variable(elevator)?;
+                    harness.bind_time(capture_time_as);
+
                     harness
                         .fleet
                         .send_command(
-                            elevator,
+                            &id,
                             ElevatorCommand::PressButton {
                                 floor: *floor,
                                 order: *order_type,
@@ -146,7 +244,7 @@ impl FATTest {
                     harness
                         .tracer
                         .emit(OrchestratorEvent::OrderInjected {
-                            elevator_id: *elevator,
+                            elevator_id: id,
                             order: *order_type,
                             floor: *floor,
                         })
@@ -156,47 +254,79 @@ impl FATTest {
                     harness.tracer.emit(OrchestratorEvent::Wait).await?;
                     tokio::time::sleep(Duration::from_secs(*seconds)).await;
                 }
-                FATStep::WaitFor { timeout, until } => {
+                FATStep::WaitFor {
+                    timeout,
+                    until,
+                    capture_as,
+                    capture_time_as,
+                    ..
+                } => {
                     harness
                         .tracer
                         .emit(OrchestratorEvent::WaitFor(until.clone()))
                         .await?;
 
-                    until.wait(harness, *timeout).await?;
+                    harness.bind_time(capture_time_as);
+
+                    if let Some(id) = until.wait(harness, *timeout).await?
+                        && let Some(name) = capture_as
+                    {
+                        harness.bind_variable(name, id);
+                        harness
+                            .tracer
+                            .emit(OrchestratorEvent::Captured {
+                                name: name.clone(),
+                                elevator: id,
+                            })
+                            .await?;
+                    }
                 }
-                FATStep::SetObstruction { elevator, active } => {
+                FATStep::SetObstruction {
+                    elevator,
+                    active,
+                    capture_time_as,
+                } => {
+                    let id = harness.resolve_variable(elevator)?;
+
                     harness
                         .fleet
-                        .send_command(
-                            elevator,
-                            ElevatorCommand::SetObstruction { active: *active },
-                        )
+                        .send_command(&id, ElevatorCommand::SetObstruction { active: *active })
                         .await
                         .with_context(|| {
                             format!("Failed to send SetObstruction command active: {active}")
                         })?;
 
+                    harness.bind_time(capture_time_as);
+
                     harness
                         .tracer
                         .emit(OrchestratorEvent::ObstructionSet {
-                            elevator: *elevator,
+                            elevator: id,
                             active: *active,
                         })
                         .await?;
                 }
-                FATStep::SetMotor { elevator, enabled } => {
+                FATStep::SetMotor {
+                    elevator,
+                    enabled,
+                    capture_time_as,
+                } => {
+                    let id = harness.resolve_variable(elevator)?;
+
                     harness
                         .fleet
-                        .send_command(elevator, ElevatorCommand::SetMotor { enabled: *enabled })
+                        .send_command(&id, ElevatorCommand::SetMotor { enabled: *enabled })
                         .await
                         .with_context(|| {
                             format!("Failed to send SetMotor command enabled: {enabled}")
                         })?;
 
+                    harness.bind_time(capture_time_as);
+
                     harness
                         .tracer
                         .emit(OrchestratorEvent::MotorSet {
-                            elevator: *elevator,
+                            elevator: id,
                             enabled: *enabled,
                         })
                         .await?;
@@ -204,56 +334,81 @@ impl FATTest {
                 FATStep::SetNetwork {
                     connected,
                     elevator,
+                    capture_time_as,
                 } => {
+                    let id = harness.resolve_variable(elevator)?;
+
                     harness
                         .network
-                        .set_connected(elevator, *connected)
+                        .set_connected(&id, *connected)
                         .await
                         .with_context(|| {
                             format!("Failed to set network connected: {connected} to elevator {elevator:?}")
                         })?;
 
+                    harness.bind_time(capture_time_as);
+
                     harness
                         .tracer
                         .emit(OrchestratorEvent::NetworkConnectionSet {
-                            elevator: *elevator,
+                            elevator: id,
                             connected: *connected,
                         })
                         .await?;
                 }
-                FATStep::SetPacketLoss { percent } => {
+                FATStep::SetPacketLoss {
+                    percent,
+                    capture_time_as,
+                } => {
                     harness
                         .network
                         .set_packet_loss(*percent)
                         .await
                         .with_context(|| format!("Failed to set packet loss to {percent}%"))?;
+
+                    harness.bind_time(capture_time_as);
+
                     harness
                         .tracer
                         .emit(OrchestratorEvent::PacketLossSet { percent: *percent })
                         .await?;
                 }
-                FATStep::SetStopButton { elevator, pressed } => {
+                FATStep::SetStopButton {
+                    elevator,
+                    pressed,
+                    capture_time_as,
+                } => {
+                    let id = harness.resolve_variable(elevator)?;
+
                     harness
                         .fleet
                         .send_command(
-                            elevator,
+                            &id,
                             ElevatorCommand::SetStopButton { pressed: *pressed },
                         )
                         .await
                         .with_context(|| format!("Failed to send SetStopButton command to pressed: {pressed} for elevator {elevator:?}"))?;
 
+                    harness.bind_time(capture_time_as);
+
                     harness
                         .tracer
                         .emit(OrchestratorEvent::StopButtonSet {
-                            elevator: *elevator,
+                            elevator: id,
                             pressed: *pressed,
                         })
                         .await?;
                 }
-                FATStep::SetAlive { elevator, alive } => {
+                FATStep::SetAlive {
+                    elevator,
+                    alive,
+                    capture_time_as,
+                } => {
+                    let id = harness.resolve_variable(elevator)?;
+
                     harness
                         .network
-                        .set_elevator_alive(elevator, *alive)
+                        .set_elevator_alive(&id, *alive)
                         .await
                         .with_context(|| {
                             format!(
@@ -261,6 +416,8 @@ impl FATTest {
                                 if *alive { "ressurect" } else { "kill" }
                             )
                         })?;
+
+                    harness.bind_time(capture_time_as);
 
                     harness
                         .tracer

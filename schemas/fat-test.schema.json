@@ -35,6 +35,45 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "ElevatorRef": {
+      "description": "An elevator, either by index or by runtime variable reference",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Elevator index"
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "Runtime variable reference"
+        }
+      ]
+    },
+    "ElevatorMatch": {
+      "description": "Constraint on which elevator satisfies a verification clause",
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "any",
+          "description": "Any elevator satisfies the clause"
+        },
+        {
+          "$ref": "#/$defs/ElevatorRef"
+        },
+        {
+          "type": "object",
+          "required": ["not"],
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/ElevatorRef"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Any elevator except the referenced one"
+        }
+      ]
+    },
     "FATSetup": {
       "type": "object",
       "description": "Initial position for one elevator",
@@ -83,8 +122,7 @@
               "const": "elevator_moving"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             }
           },
           "additionalProperties": false
@@ -100,8 +138,7 @@
               "const": "door_open"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "floor": {
               "type": "integer",
@@ -120,8 +157,7 @@
               "const": "elevator_at_floor"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "floor": {
               "type": "integer",
@@ -141,8 +177,7 @@
               "const": "order_light"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "order_type": {
               "$ref": "#/$defs/OrderType"
@@ -179,7 +214,7 @@
           "title": "InjectOrder",
           "description": "Press an order button on a given elevator's panel",
           "type": "object",
-          "required": ["action", "order_type", "floor"],
+          "required": ["action", "order_type", "elevator", "floor"],
           "properties": {
             "action": {
               "type": "string",
@@ -189,13 +224,16 @@
               "$ref": "#/$defs/OrderType"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Elevator ID (required for cab orders only)"
+              "$ref": "#/$defs/ElevatorRef"
             },
             "floor": {
               "type": "integer",
               "minimum": 0
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -219,7 +257,7 @@
         },
         {
           "title": "WaitFor",
-          "description": "Block until a condition holds",
+          "description": "Block until a condition holds, optionally capturing the matching elevator and/or match time as runtime variables",
           "type": "object",
           "required": ["action", "until", "timeout_seconds"],
           "properties": {
@@ -232,12 +270,20 @@
             },
             "timeout_seconds": {
               "type": "number",
-              "minimum": 0,
-              "description": "Maximum time to wait in seconds"
+              "minimum": 0
+            },
+            "capture_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the matching elevator's index to this variable name"
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp to this variable name"
             },
             "exclude": {
-              "type": "integer",
-              "minimum": 0,
+              "$ref": "#/$defs/ElevatorRef",
               "description": "Ignore observations from this elevator"
             }
           },
@@ -253,11 +299,15 @@
               "const": "set_obstruction"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "active": {
               "type": "boolean"
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -272,11 +322,15 @@
               "const": "set_stop_button"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "pressed": {
               "type": "boolean"
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -292,11 +346,15 @@
               "const": "set_motor"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "enabled": {
               "type": "boolean"
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step executed (unix ms) to this variable name"
             }
           },
           "additionalProperties": false
@@ -312,11 +370,15 @@
               "const": "set_network"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "connected": {
               "type": "boolean"
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -325,16 +387,24 @@
           "title": "SetPacketLoss",
           "description": "Set packet loss on the elevator network",
           "type": "object",
-          "required": ["action", "percent"],
+          "required": ["action", "elevator", "percent"],
           "properties": {
             "action": {
               "type": "string",
               "const": "set_packet_loss"
             },
+            "elevator": {
+              "$ref": "#/$defs/ElevatorRef"
+            },
             "percent": {
               "type": "integer",
               "minimum": 0,
               "maximum": 100
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -374,14 +444,95 @@
               "const": "cab_order_served"
             },
             "elevator": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/ElevatorRef"
             },
             "floor": {
               "type": "integer",
               "minimum": 0
             },
             "within_seconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "clock_starts_at": {
+              "type": "string",
+              "description": "Runtime variable holding the reference timestamp"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "HallOrderServed",
+          "type": "object",
+          "required": ["spec", "floor", "direction", "within_seconds"],
+          "properties": {
+            "spec": {
+              "type": "string",
+              "const": "hall_order_served"
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "direction": {
+              "type": "string",
+              "enum": ["up", "down"]
+            },
+            "served_by": {
+              "$ref": "#/$defs/ElevatorMatch",
+              "default": "any"
+            },
+            "within_seconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "clock_starts_at": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "NoServiceAfter",
+          "description": "Asserts an elevator does NOT open its doors at a floor after a reference time",
+          "type": "object",
+          "required": ["spec", "elevator", "floor", "after"],
+          "properties": {
+            "spec": {
+              "type": "string",
+              "const": "no_service_after"
+            },
+            "elevator": {
+              "$ref": "#/$defs/ElevatorRef"
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "after": {
+              "type": "string",
+              "description": "Runtime variable holding the reference timestamp"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "DoorOpenDuration",
+          "type": "object",
+          "required": ["spec", "elevator", "minimum_seconds"],
+          "properties": {
+            "spec": {
+              "type": "string",
+              "const": "door_open_duration"
+            },
+            "elevator": {
+              "$ref": "#/$defs/ElevatorRef"
+            },
+            "floor": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minimum_seconds": {
               "type": "number",
               "minimum": 0
             }

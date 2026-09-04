@@ -1,4 +1,5 @@
 use crate::{
+    fat::ElevatorRef,
     harness::Harness,
     protocol::{ElevatorId, Floor, MotorDirection, OrderType},
 };
@@ -12,20 +13,20 @@ pub enum WaitCondition {
     AnyElevatorMoving,
     AllIdle,
     ElevatorMoving {
-        elevator: ElevatorId,
+        elevator: ElevatorRef,
     },
     ElevatorAtFloor {
-        elevator: ElevatorId,
+        elevator: ElevatorRef,
         floor: Floor,
     },
     DoorOpen {
-        elevator: ElevatorId,
+        elevator: ElevatorRef,
         floor: Floor,
     },
     OrderLight {
         // Can be omitted on hall orders
         #[serde(default)]
-        elevator: Option<ElevatorId>,
+        elevator: Option<ElevatorRef>,
         order_type: OrderType,
         floor: Floor,
         on: bool,
@@ -58,29 +59,27 @@ impl WaitCondition {
                 .map(|()| None)
                 .context("Timedout waiting for AllIdle"),
 
-            WaitCondition::ElevatorMoving { elevator: id } => harness
+            WaitCondition::ElevatorMoving { elevator } => harness
                 .fleet
-                .wait_for_elevator(timeout, id, |state| state.direction != MotorDirection::Stop)
+                .wait_for_elevator(timeout, &harness.resolve_variable(elevator)?, |state| {
+                    state.direction != MotorDirection::Stop
+                })
                 .await
                 .map(|()| None)
                 .context("Timed out waiting for ElevatorMoving"),
 
-            WaitCondition::ElevatorAtFloor {
-                elevator: id,
-                floor,
-            } => harness
+            WaitCondition::ElevatorAtFloor { elevator, floor } => harness
                 .fleet
-                .wait_for_elevator(timeout, id, |state| state.floor == Some(*floor))
+                .wait_for_elevator(timeout, &harness.resolve_variable(elevator)?, |state| {
+                    state.floor == Some(*floor)
+                })
                 .await
                 .map(|()| None)
                 .context("Timed out waiting for ElevatorAtFloor"),
 
-            WaitCondition::DoorOpen {
-                elevator: id,
-                floor,
-            } => harness
+            WaitCondition::DoorOpen { elevator, floor } => harness
                 .fleet
-                .wait_for_elevator(timeout, id, |state| {
+                .wait_for_elevator(timeout, &harness.resolve_variable(elevator)?, |state| {
                     state.floor == Some(*floor) && state.door_light
                 })
                 .await
@@ -94,9 +93,10 @@ impl WaitCondition {
                 on,
             } => {
                 if let Some(elevator) = elevator {
+                    let id = harness.resolve_variable(elevator)?;
                     harness
                         .fleet
-                        .wait_for_elevator(timeout, elevator, |state| {
+                        .wait_for_elevator(timeout, &id, |state| {
                             state.lights[floor.index()][order_type.index()] == *on
                         })
                         .await

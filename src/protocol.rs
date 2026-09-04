@@ -2,7 +2,20 @@ use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
+/// Index / ID of a specific elevator
 pub struct ElevatorId(pub u8);
+
+impl From<ElevatorId> for u8 {
+    fn from(id: ElevatorId) -> Self {
+        id.0
+    }
+}
+
+impl From<u8> for ElevatorId {
+    fn from(v: u8) -> Self {
+        ElevatorId(v)
+    }
+}
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default, PartialOrd, Ord,
@@ -28,7 +41,8 @@ impl Floor {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum MotorDirection {
     Up,
     Down,
