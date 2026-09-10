@@ -20,7 +20,7 @@ impl From<OrchestratorEvent> for TraceEntry {
         let unix_us = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            // as millis was not granular enough to differentiate between fast
+            // as_millis was not granular enough to differentiate between fast
             // orchestrator events
             .as_micros();
 
@@ -70,6 +70,7 @@ pub enum OrchestratorEvent {
         name: ElevatorRef,
         elevator: ElevatorId,
     },
+    TearDown(String),
 }
 
 pub struct Tracer {

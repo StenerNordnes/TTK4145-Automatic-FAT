@@ -1,8 +1,12 @@
 use crate::{
-    elevator::Fleet, fat::ElevatorRef, network::ElevatorNetwork, protocol::ElevatorId,
+    elevator::Fleet,
+    fat::ElevatorRef,
+    network::ElevatorNetwork,
+    protocol::{ElevatorCommand, ElevatorId},
     trace::Tracer,
 };
 use anyhow::{Result, anyhow};
+use futures::future::try_join_all;
 use std::{
     collections::HashMap,
     time::{SystemTime, UNIX_EPOCH},
@@ -13,7 +17,7 @@ pub struct Harness {
     pub fleet: Fleet,
     pub network: ElevatorNetwork,
     pub tracer: Tracer,
-    /// Map of runtime variables to their captured elevator ID
+    /// Map of runtime variables to their captured [`ElevatorId`]
     variable_bindings: HashMap<String, ElevatorId>,
     /// Map of runtime timestamps
     time_bindings: HashMap<String, u128>,
@@ -31,6 +35,24 @@ impl Harness {
         }
     }
 
+    /// Restart elevators with clean slate
+    pub async fn teardown(&self) -> Result<()> {
+        let ids = self.fleet.get_elevators();
+
+        let restart_handles = ids.iter().map(async |id| {
+            self.fleet
+                .send_command(id, ElevatorCommand::ReloadConfig)
+                .await?;
+            self.network.set_connected(id, true).await?;
+            self.network.restart_elevator(id).await
+        });
+
+        try_join_all(restart_handles).await?;
+
+        self.network.set_packet_loss(0).await?;
+        Ok(())
+    }
+
     /// Bind the [`ElevatorRef`] to the resolved [`ElevatorId`]
     pub fn bind_variable(&mut self, reference: &ElevatorRef, id: ElevatorId) {
         if let ElevatorRef::Variable(var) = reference {
@@ -38,6 +60,7 @@ impl Harness {
         }
     }
 
+    /// Resolve an [`ElevatorRef`] to its specific [`ElevatorId`]
     pub fn resolve_variable(&self, reference: &ElevatorRef) -> Result<ElevatorId> {
         match reference {
             ElevatorRef::Index(elevator_id) => Ok(*elevator_id),
@@ -61,6 +84,7 @@ impl Harness {
         }
     }
 
+    /// Resolve the timestamp bound to `name`
     pub fn resolve_time(&self, name: &String) -> Result<u128> {
         self.time_bindings
             .get(name)

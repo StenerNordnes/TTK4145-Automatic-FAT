@@ -7,7 +7,8 @@ use bollard::models::ExecConfig;
 use bollard::models::{NetworkConnectRequest, NetworkDisconnectRequest};
 use bollard::plugin::ContainerSummary;
 use bollard::query_parameters::{
-    KillContainerOptionsBuilder, ListContainersOptionsBuilder, StartContainerOptions,
+    KillContainerOptionsBuilder, ListContainersOptionsBuilder, RestartContainerOptionsBuilder,
+    StartContainerOptions,
 };
 use futures::StreamExt;
 use futures::future::try_join_all;
@@ -91,28 +92,35 @@ impl ElevatorNetwork {
     pub async fn set_connected(&self, id: &ElevatorId, connected: bool) -> Result<()> {
         let container = self.container_id(*id)?;
 
-        if connected {
-            self.docker
-                .connect_network(
-                    &self.network,
-                    NetworkConnectRequest {
-                        container: container.to_string(),
-                        endpoint_config: None,
-                    },
-                )
-                .await?;
+        let result = if connected {
+            let request = NetworkConnectRequest {
+                container: container.to_string(),
+                endpoint_config: None,
+            };
+
+            self.docker.connect_network(&self.network, request).await
         } else {
-            self.docker
-                .disconnect_network(
-                    &self.network,
-                    NetworkDisconnectRequest {
-                        container: container.to_string(),
-                        force: Some(false),
-                    },
-                )
-                .await?;
+            let request = NetworkDisconnectRequest {
+                container: container.to_string(),
+                force: Some(false),
+            };
+
+            self.docker.disconnect_network(&self.network, request).await
+        };
+
+        match result {
+            Ok(()) => Ok(()),
+            // Do not return error if container is already connected/disconnected
+            Err(DockerResponseServerError {
+                status_code,
+                message,
+            }) if (status_code == 403 && message.contains("already exists in network"))
+                || (status_code == 500 && message.contains("is not connected to network")) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
         }
-        Ok(())
     }
 
     /// Apply packet loss to every elevator interface on the `*_elevator_net`
@@ -140,6 +148,7 @@ impl ElevatorNetwork {
         Ok(())
     }
 
+    /// Kill or start elevator container
     pub async fn set_elevator_alive(&self, id: &ElevatorId, alive: bool) -> Result<()> {
         let container = self.container_id(*id)?;
 
@@ -164,6 +173,19 @@ impl ElevatorNetwork {
                 Err(e) => return Err(e.into()),
             }
         }
+        Ok(())
+    }
+
+    /// Restart elevator container
+    pub async fn restart_elevator(&self, id: &ElevatorId) -> Result<()> {
+        let container = self.container_id(*id)?;
+        let options = RestartContainerOptionsBuilder::new()
+            // Kill immediately
+            .signal("SIGKILL")
+            .build();
+        self.docker
+            .restart_container(container, Some(options))
+            .await?;
         Ok(())
     }
 

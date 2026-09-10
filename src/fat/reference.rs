@@ -36,7 +36,7 @@ impl<'de> Deserialize<'de> for ElevatorMatch {
             Raw::Name(s) if s == "any" => Ok(ElevatorMatch::Any),
             Raw::Name(s) => match s.as_str() {
                 "" => Err(de::Error::custom(format!(
-                    "expected `any`, an elevator index, `$name`, or `{{not: ...}}`, got `{s}`"
+                    "expected `any`, an elevator index, `name`, or `{{not: ...}}`, got `{s}`"
                 ))),
                 name => Ok(ElevatorMatch::Is(ElevatorRef::Variable(name.to_string()))),
             },

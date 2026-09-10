@@ -7,6 +7,7 @@ use futures::stream::FuturesUnordered;
 use std::collections::HashMap;
 use std::time::Duration;
 
+#[derive(Debug)]
 pub struct Fleet(HashMap<ElevatorId, ElevatorHandle>);
 
 impl From<HashMap<ElevatorId, ElevatorHandle>> for Fleet {
@@ -16,6 +17,11 @@ impl From<HashMap<ElevatorId, ElevatorHandle>> for Fleet {
 }
 
 impl Fleet {
+    #[must_use]
+    pub fn get_elevators(&self) -> Vec<ElevatorId> {
+        self.0.keys().copied().collect()
+    }
+
     /// Returns the [`ElevatorId`] of the first elevator transition matching the predicate
     pub async fn race_for(
         &mut self,

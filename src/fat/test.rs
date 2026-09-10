@@ -176,6 +176,16 @@ impl FATTest {
     }
 
     pub async fn run_setup(&self, harness: &mut Harness) -> Result<()> {
+        harness
+            .fleet
+            .join_all(Duration::from_secs(30), |state| {
+                state.direction == MotorDirection::Stop
+                    && state.client_connected
+                    && !state.door_light
+            })
+            .await
+            .context("Timed out waiting for elevators to start up")?;
+
         for setup_step in &self.setup {
             harness
                 .fleet

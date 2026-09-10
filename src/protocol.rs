@@ -139,7 +139,11 @@ impl ElevatorState {
         }
 
         if self.out_of_bounds != new_state.out_of_bounds {
-            events.push(Event::OutOfBounds);
+            if new_state.out_of_bounds {
+                events.push(Event::OutOfBounds);
+            } else {
+                events.push(Event::BackInBounds);
+            }
         }
 
         for floor in 0..self.num_floors {
@@ -192,7 +196,7 @@ pub enum Event {
         direction: MotorDirection,
     },
     OutOfBounds,
-    // BackInBounds,
+    BackInBounds,
     ProtocolError {
         message: String,
     },
@@ -273,4 +277,6 @@ pub enum ElevatorCommand {
     SetMotor {
         enabled: bool,
     },
+    /// Reload simulator configuration and reset elevator state
+    ReloadConfig,
 }

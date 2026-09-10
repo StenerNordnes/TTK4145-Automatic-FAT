@@ -133,6 +133,11 @@ impl ElevatorConnection {
         self.stream.try_write(&request).unwrap();
     }
 
+    fn reload_config(&mut self) {
+        let request = [0, 0, 0, 0];
+        self.stream.try_write(&request).unwrap();
+    }
+
     // ----------------------------------------
 
     /// Build full elevator state
@@ -159,7 +164,7 @@ impl ElevatorConnection {
         }
 
         ElevatorState {
-            id: self.id,    
+            id: self.id,
             num_floors: CONFIG.num_floors,
             out_of_bounds,
             floor,
@@ -234,6 +239,7 @@ impl ElevatorConnection {
                             ElevatorCommand::SetStopButton { pressed } => self.set_stop_button(pressed),
                             ElevatorCommand::SetObstruction { active } => self.set_obstruction(active),
                             ElevatorCommand::SetMotor { enabled } => self.set_motor(enabled),
+                            ElevatorCommand::ReloadConfig => self.reload_config(),
                         }
                     }
                 }

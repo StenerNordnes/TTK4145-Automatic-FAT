@@ -1,4 +1,4 @@
-use crate::{config::CONFIG, fat::FATTest, harness::Harness};
+use crate::{config::CONFIG, fat::FATTest, harness::Harness, trace::OrchestratorEvent};
 use anyhow::{Context, Result};
 use std::{fs, path::PathBuf};
 
@@ -30,7 +30,16 @@ pub async fn run_all(harness: &mut Harness) -> Result<()> {
     for test in tests {
         match test.run(harness).await {
             Ok(()) => println!("PASSED: {}", test.name),
-            Err(e) => println!("FAILED: {} - {e}", test.name),
+            Err(e) => {
+                println!("FAILED: {} - {e}", test.name);
+
+                harness
+                    .tracer
+                    .emit(OrchestratorEvent::TearDown(e.to_string()))
+                    .await?;
+
+                harness.teardown().await.context("teardown failed")?;
+            }
         }
     }
 

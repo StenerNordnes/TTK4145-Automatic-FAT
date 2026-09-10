@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
+#[derive(Debug)]
 pub struct ElevatorHandle {
     pub id: ElevatorId,
     pub state_rx: watch::Receiver<ElevatorState>,
