@@ -9,4 +9,4 @@ pub use failure::FATError;
 pub use reference::{ElevatorMatch, ElevatorRef};
 pub use step::FATStep;
 pub use test::{FATSetup, FATTest};
-pub use verification::FATVerification;
+pub use verification::{FATVerification, Verdict};

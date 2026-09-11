@@ -68,7 +68,7 @@ impl OrderType {
 }
 
 /// The observable state of one simulated elevator.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ElevatorState {
     pub id: ElevatorId,
     pub num_floors: usize,
@@ -163,7 +163,7 @@ impl ElevatorState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Event {
     /// Full state dump
     #[default]
@@ -202,7 +202,7 @@ pub enum Event {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Observation {
     /// Monotonically increasing per simulator
     pub seq: u64,

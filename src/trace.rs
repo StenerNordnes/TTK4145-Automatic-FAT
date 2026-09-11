@@ -3,10 +3,11 @@ use crate::{
     protocol::{ElevatorId, Floor, Observation, OrderType},
 };
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum TraceEntry {
     Observation(Observation),
     Orchestrator {
@@ -28,7 +29,7 @@ impl From<OrchestratorEvent> for TraceEntry {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrchestratorEvent {
     /// Start of the FAT execution
     Start(String),
@@ -74,47 +75,36 @@ pub enum OrchestratorEvent {
 }
 
 pub struct Tracer {
-    trace_tx: mpsc::Sender<TraceEntry>,
-    trace_rx: Option<mpsc::Receiver<TraceEntry>>,
+    trace_tx: mpsc::UnboundedSender<TraceEntry>,
+    trace_rx: mpsc::UnboundedReceiver<TraceEntry>,
 }
 
 impl Tracer {
     #[must_use]
     pub fn new() -> Self {
-        let (trace_tx, trace_rx) = mpsc::channel::<TraceEntry>(100);
-        Self {
-            trace_tx,
-            trace_rx: Some(trace_rx),
-        }
+        let (trace_tx, trace_rx) = mpsc::unbounded_channel::<TraceEntry>();
+        Self { trace_tx, trace_rx }
     }
-    pub async fn emit(&self, event: OrchestratorEvent) -> Result<()> {
+    pub fn emit(&self, event: OrchestratorEvent) -> Result<()> {
+        println!("{event:?}");
         self.trace_tx
             .send(event.into())
-            .await
             .context("trace channel closed")
     }
 
     #[must_use]
-    pub fn get_sender(&self) -> mpsc::Sender<TraceEntry> {
+    pub fn get_sender(&self) -> mpsc::UnboundedSender<TraceEntry> {
         self.trace_tx.clone()
     }
 
-    pub fn spawn_logger(&mut self) {
-        if let Some(mut rx) = self.trace_rx.take() {
-            tokio::spawn(async move {
-                while let Some(entry) = rx.recv().await {
-                    match entry {
-                        TraceEntry::Orchestrator { unix_us, event } => {
-                            println!("{event:?} - {unix_us}");
-                        }
-                        TraceEntry::Observation(obs) => println!(
-                            "Elevator - {:?}; Event - {:?} - unix: {:?}",
-                            obs.elevator_id, obs.event, obs.unix_us
-                        ),
-                    }
-                }
-            });
+    pub fn get_trace(&mut self) -> Vec<TraceEntry> {
+        let mut trace = Vec::new();
+
+        while let Ok(trace_entry) = self.trace_rx.try_recv() {
+            trace.push(trace_entry);
         }
+
+        trace
     }
 }
 

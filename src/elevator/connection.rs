@@ -177,7 +177,7 @@ impl ElevatorConnection {
         }
     }
 
-    pub async fn spawn_actor(mut self, tx: mpsc::Sender<TraceEntry>) -> ElevatorHandle {
+    pub async fn spawn_actor(mut self, tx: mpsc::UnboundedSender<TraceEntry>) -> ElevatorHandle {
         let id = self.id;
         let (command_tx, mut command_rx) = mpsc::channel::<ElevatorCommand>(32);
 
@@ -194,7 +194,6 @@ impl ElevatorConnection {
                 Observation::new(self.id).increment(&current_state, Event::StartUp);
             if tx
                 .send(TraceEntry::Observation(prev_observation.clone()))
-                .await
                 .is_err()
             {
                 return;
@@ -225,7 +224,7 @@ impl ElevatorConnection {
 
                         for event in events {
                             prev_observation = prev_observation.increment(&current_state, event);
-                            if tx.send(TraceEntry::Observation(prev_observation.clone())).await.is_err() {
+                            if tx.send(TraceEntry::Observation(prev_observation.clone())).is_err() {
                                 // Break the outer loop
                                 break 'actor;
                             }

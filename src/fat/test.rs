@@ -1,9 +1,9 @@
 use crate::{
     config::CONFIG,
-    fat::{ElevatorRef, FATError, FATStep, WaitCondition, verification::FATVerification},
+    fat::{ElevatorRef, FATError, FATStep, Verdict, WaitCondition, verification::FATVerification},
     harness::Harness,
     protocol::{ElevatorCommand, ElevatorId, Floor, MotorDirection, OrderType},
-    trace::OrchestratorEvent,
+    trace::{OrchestratorEvent, TraceEntry},
 };
 
 use anyhow::{Context, Result};
@@ -251,17 +251,14 @@ impl FATTest {
                         .await
                         .with_context(|| format!("Failed to send PressButton command with {order_type:?} to elevator {elevator:?} at floor {floor:?}"))?;
 
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::OrderInjected {
-                            elevator_id: id,
-                            order: *order_type,
-                            floor: *floor,
-                        })
-                        .await?;
+                    harness.tracer.emit(OrchestratorEvent::OrderInjected {
+                        elevator_id: id,
+                        order: *order_type,
+                        floor: *floor,
+                    })?;
                 }
                 FATStep::Wait { seconds } => {
-                    harness.tracer.emit(OrchestratorEvent::Wait).await?;
+                    harness.tracer.emit(OrchestratorEvent::Wait)?;
                     tokio::time::sleep(Duration::from_secs(*seconds)).await;
                 }
                 FATStep::WaitFor {
@@ -273,8 +270,7 @@ impl FATTest {
                 } => {
                     harness
                         .tracer
-                        .emit(OrchestratorEvent::WaitFor(until.clone()))
-                        .await?;
+                        .emit(OrchestratorEvent::WaitFor(until.clone()))?;
 
                     harness.bind_time(capture_time_as);
 
@@ -282,13 +278,10 @@ impl FATTest {
                         && let Some(name) = capture_as
                     {
                         harness.bind_variable(name, id);
-                        harness
-                            .tracer
-                            .emit(OrchestratorEvent::Captured {
-                                name: name.clone(),
-                                elevator: id,
-                            })
-                            .await?;
+                        harness.tracer.emit(OrchestratorEvent::Captured {
+                            name: name.clone(),
+                            elevator: id,
+                        })?;
                     }
                 }
                 FATStep::SetObstruction {
@@ -308,13 +301,10 @@ impl FATTest {
 
                     harness.bind_time(capture_time_as);
 
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::ObstructionSet {
-                            elevator: id,
-                            active: *active,
-                        })
-                        .await?;
+                    harness.tracer.emit(OrchestratorEvent::ObstructionSet {
+                        elevator: id,
+                        active: *active,
+                    })?;
                 }
                 FATStep::SetMotor {
                     elevator,
@@ -333,13 +323,10 @@ impl FATTest {
 
                     harness.bind_time(capture_time_as);
 
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::MotorSet {
-                            elevator: id,
-                            enabled: *enabled,
-                        })
-                        .await?;
+                    harness.tracer.emit(OrchestratorEvent::MotorSet {
+                        elevator: id,
+                        enabled: *enabled,
+                    })?;
                 }
                 FATStep::SetNetwork {
                     connected,
@@ -363,8 +350,7 @@ impl FATTest {
                         .emit(OrchestratorEvent::NetworkConnectionSet {
                             elevator: id,
                             connected: *connected,
-                        })
-                        .await?;
+                        })?;
                 }
                 FATStep::SetPacketLoss {
                     percent,
@@ -380,8 +366,7 @@ impl FATTest {
 
                     harness
                         .tracer
-                        .emit(OrchestratorEvent::PacketLossSet { percent: *percent })
-                        .await?;
+                        .emit(OrchestratorEvent::PacketLossSet { percent: *percent })?;
                 }
                 FATStep::SetStopButton {
                     elevator,
@@ -401,13 +386,10 @@ impl FATTest {
 
                     harness.bind_time(capture_time_as);
 
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::StopButtonSet {
-                            elevator: id,
-                            pressed: *pressed,
-                        })
-                        .await?;
+                    harness.tracer.emit(OrchestratorEvent::StopButtonSet {
+                        elevator: id,
+                        pressed: *pressed,
+                    })?;
                 }
                 FATStep::SetAlive {
                     elevator,
@@ -429,27 +411,24 @@ impl FATTest {
 
                     harness.bind_time(capture_time_as);
 
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::SetAlive(*alive))
-                        .await?;
+                    harness.tracer.emit(OrchestratorEvent::SetAlive(*alive))?;
                 }
             }
         }
         Ok(())
     }
 
+    pub async fn verify(&self, trace: &Vec<TraceEntry>) -> Vec<Verdict> {
+        Vec::new()
+    }
+
     pub async fn run(&self, harness: &mut Harness) -> Result<()> {
         harness
             .tracer
-            .emit(OrchestratorEvent::Start(self.name.clone()))
-            .await?;
+            .emit(OrchestratorEvent::Start(self.name.clone()))?;
         self.run_setup(harness).await?;
-        harness
-            .tracer
-            .emit(OrchestratorEvent::SetupComplete)
-            .await?;
+        harness.tracer.emit(OrchestratorEvent::SetupComplete)?;
         self.run_steps(harness).await?;
-        harness.tracer.emit(OrchestratorEvent::TestComplete).await
+        harness.tracer.emit(OrchestratorEvent::TestComplete)
     }
 }

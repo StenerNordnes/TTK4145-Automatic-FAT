@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 pub struct Config {
     pub compose_project: String,
     pub tests_folder: String,
+    pub results_folder: String,
     pub simulator_ips: Vec<SocketAddrV4>,
     pub num_floors: usize,
 }
@@ -17,6 +18,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         compose_project: std::env::var("COMPOSE_PROJECT_NAME")
             .expect("COMPOSE_PROJECT_NAME env variable not set"),
         tests_folder: std::env::var("TESTS_FOLDER").unwrap_or_else(|_| "fat_tests".to_string()),
+        results_folder: "results".to_string(),
         simulator_ips: std::env::var("SIMULATOR_IPS")
             .expect("SIMULATOR_IPS environment variable must be set")
             .split(',')

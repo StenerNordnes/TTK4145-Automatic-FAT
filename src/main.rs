@@ -22,7 +22,7 @@ async fn main() -> Result<()> {
     .await
     .unwrap();
 
-    let mut tracer = Tracer::new();
+    let tracer = Tracer::new();
 
     // Spawn elevator actors
     let fleet = join_all(
@@ -35,10 +35,9 @@ async fn main() -> Result<()> {
     .map(|h| (h.id, h))
     .collect::<HashMap<ElevatorId, ElevatorHandle>>();
 
-    tracer.spawn_logger();
-
     let network = ElevatorNetwork::new(&CONFIG.compose_project).await.unwrap();
     let mut harness = Harness::new(fleet.into(), network, tracer);
 
-    run_all(&mut harness).await
+    _ = run_all(&mut harness).await?;
+    Ok(())
 }

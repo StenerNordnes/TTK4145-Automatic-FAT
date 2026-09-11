@@ -252,6 +252,7 @@ dependencies = [
  "futures",
  "futures-util",
  "serde",
+ "serde_json",
  "serde_with",
  "serde_yaml",
  "thiserror 1.0.69",

@@ -1,6 +1,64 @@
-use crate::{config::CONFIG, fat::FATTest, harness::Harness, trace::OrchestratorEvent};
+use crate::{
+    config::CONFIG,
+    fat::{FATTest, Verdict},
+    harness::Harness,
+    trace::{OrchestratorEvent, TraceEntry},
+};
 use anyhow::{Context, Result};
-use std::{fs, path::PathBuf};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, OpenOptions},
+    io::BufWriter,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum TestOutcome {
+    Passed,
+    Failed(String), // Contains the anyhow Error trace
+}
+
+impl From<Result<()>> for TestOutcome {
+    fn from(value: Result<()>) -> Self {
+        match value {
+            Ok(()) => TestOutcome::Passed,
+            Err(e) => TestOutcome::Failed(e.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct FATTestResult {
+    /// Name of the test
+    pub name: String,
+    // /// Outcome of the test. Either a pass or error eg. timeout error
+    pub outcome: TestOutcome,
+    /// Verdict from test verification step
+    pub verdict: Vec<Verdict>,
+    /// Trace emitted during the test
+    pub trace: Vec<TraceEntry>,
+}
+
+impl FATTestResult {
+    pub fn save(&self) -> Result<()> {
+        let folder_path = Path::new(&CONFIG.results_folder);
+
+        fs::create_dir_all(folder_path)?;
+
+        let file_path = folder_path.join(format!("{}.json", self.name));
+
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(file_path)?;
+
+        let writer = BufWriter::new(file);
+
+        serde_json::to_writer_pretty(writer, self)?;
+        Ok(())
+    }
+}
 
 pub fn load_all() -> Result<Vec<FATTest>> {
     let dir = &CONFIG.tests_folder;
@@ -24,24 +82,36 @@ pub fn load_all() -> Result<Vec<FATTest>> {
         .collect()
 }
 
-pub async fn run_all(harness: &mut Harness) -> Result<()> {
+pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
     let tests = load_all()?;
+    let mut results = Vec::with_capacity(tests.len());
 
     for test in tests {
-        match test.run(harness).await {
-            Ok(()) => println!("PASSED: {}", test.name),
-            Err(e) => {
-                println!("FAILED: {} - {e}", test.name);
+        let outcome = test.run(harness).await;
 
-                harness
-                    .tracer
-                    .emit(OrchestratorEvent::TearDown(e.to_string()))
-                    .await?;
+        if let Err(e) = &outcome {
+            harness
+                .tracer
+                .emit(OrchestratorEvent::TearDown(e.to_string()))?;
 
-                harness.teardown().await.context("teardown failed")?;
-            }
+            harness
+                .teardown()
+                .await
+                .with_context(|| format!("teardown after test {} failed", test.name))?;
         }
+
+        let trace = harness.tracer.get_trace();
+        let verdict = test.verify(&trace).await;
+
+        let res = FATTestResult {
+            name: test.name,
+            outcome: outcome.into(),
+            verdict,
+            trace,
+        };
+        _ = res.save();
+        results.push(res);
     }
 
-    Ok(())
+    Ok(results)
 }

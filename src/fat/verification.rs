@@ -38,3 +38,13 @@ pub enum FATVerification {
         minimum_seconds: u64,
     },
 }
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Verdict {
+    /// The verify step
+    pub rule: FATVerification,
+    pub passed: bool,
+    /// Reason for failing
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}

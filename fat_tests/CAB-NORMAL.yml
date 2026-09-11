@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../schemas/fat-test.schema.json
 name: CAB-NORMAL
+
 setup:
   - elevator: 0
     target_floor: 0
