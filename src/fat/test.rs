@@ -429,7 +429,7 @@ impl FATTest {
         self.run_setup(harness).await?;
         harness.tracer.emit(OrchestratorEvent::SetupComplete)?;
 
-        let monitor = harness.fleet.wait_for_error();
+        let monitor = harness.monitor_faults();
 
         tokio::select! {
             result = self.run_steps(harness) => {

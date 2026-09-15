@@ -5,12 +5,17 @@ use std::sync::LazyLock;
 
 pub struct Config {
     pub compose_project: String,
+    /// Path to folder containing tests
     pub tests_folder: String,
+    /// Path to result output folder
     pub results_folder: String,
+    /// List of simulator IP-addresses
     pub simulator_ips: Vec<SocketAddrV4>,
     pub num_floors: usize,
     /// Should test output log [`ElevatorState`]
     pub verbose: bool,
+    /// Maximum retries to restart a crashed elevator
+    pub max_retries: u32,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -48,6 +53,10 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
             .unwrap_or_else(|_| "false".to_string())
             .parse::<bool>()
             .expect("Could not parse OUTPUT_VERBOSE as boolean"),
+        max_retries: std::env::var("MAX_RETRIES")
+            .unwrap_or_else(|_| "2".to_string())
+            .parse::<u32>()
+            .expect("Could not parse MAX_RETRIES as u32"),
     }
 });
 

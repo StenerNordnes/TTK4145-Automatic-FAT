@@ -12,7 +12,9 @@ use bollard::query_parameters::{
 };
 use futures::StreamExt;
 use futures::future::try_join_all;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 /// Get [`crate::protocol::ElevatorId`] from the container compose service label
 fn elevator_id(c: &ContainerSummary) -> Option<ElevatorId> {
@@ -34,6 +36,8 @@ pub struct ElevatorNetwork {
     containers: HashMap<ElevatorId, String>,
     /// Network name for the elevator applications network `{PROJECT_NAME}_elevator_net`
     network: String,
+    /// Elevators the orchestrator has taken down
+    expected_down: Arc<Mutex<HashSet<ElevatorId>>>,
 }
 
 impl ElevatorNetwork {
@@ -77,6 +81,7 @@ impl ElevatorNetwork {
             docker,
             containers: container_id_map,
             network,
+            expected_down: Arc::new(Mutex::new(HashSet::new())),
         })
     }
 
@@ -86,6 +91,14 @@ impl ElevatorNetwork {
             .get(&id)
             .map(String::as_str)
             .with_context(|| format!("no container for {id:?}"))
+    }
+
+    pub async fn is_expected_down(&self, id: &ElevatorId) -> bool {
+        self.expected_down.lock().await.contains(id)
+    }
+
+    pub async fn clear_expected_down(&self) {
+        self.expected_down.lock().await.clear();
     }
 
     /// Connect/disconnect an elevator from the `*_elevator_net` network
@@ -162,7 +175,9 @@ impl ElevatorNetwork {
                 }) => {}
                 Err(e) => return Err(e.into()),
             }
+            self.expected_down.lock().await.remove(id);
         } else {
+            self.expected_down.lock().await.insert(*id);
             // SIGKILL container to kill immediately
             let options = KillContainerOptionsBuilder::new().signal("SIGKILL").build();
             match self.docker.kill_container(container, Some(options)).await {

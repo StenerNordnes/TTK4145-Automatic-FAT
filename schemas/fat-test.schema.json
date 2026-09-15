@@ -387,14 +387,11 @@
           "title": "SetPacketLoss",
           "description": "Set packet loss on the elevator network",
           "type": "object",
-          "required": ["action", "elevator", "percent"],
+          "required": ["action", "percent"],
           "properties": {
             "action": {
               "type": "string",
               "const": "set_packet_loss"
-            },
-            "elevator": {
-              "$ref": "#/$defs/ElevatorRef"
             },
             "percent": {
               "type": "integer",

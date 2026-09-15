@@ -69,29 +69,6 @@ impl Fleet {
         connection.command_tx.send(command).await?;
         Ok(())
     }
-
-    /// Wait for any elevator reaching fatal error state
-    pub fn wait_for_error(&self) -> impl Future<Output = anyhow::Error> + use<> {
-        let cloned_fleet = self.clone();
-
-        async move {
-            let mut wait_handles: FuturesUnordered<_> = cloned_fleet
-                .into_iter()
-                .map(|(id, mut handle)| async move {
-                    loop {
-                        if handle.state_rx.borrow_and_update().out_of_bounds {
-                            return anyhow::anyhow!("Elevator {id:?} drove out of bounds!");
-                        }
-
-                        if handle.state_rx.changed().await.is_err() {
-                            return anyhow::anyhow!("channel closed");
-                        }
-                    }
-                })
-                .collect();
-            wait_handles.next().await.unwrap()
-        }
-    }
 }
 
 impl From<HashMap<ElevatorId, ElevatorHandle>> for Fleet {
