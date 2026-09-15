@@ -34,11 +34,7 @@ pub enum WaitCondition {
 }
 
 impl WaitCondition {
-    pub async fn wait(
-        &self,
-        harness: &mut Harness,
-        timeout: Duration,
-    ) -> Result<Option<ElevatorId>> {
+    pub async fn wait(&self, harness: &Harness, timeout: Duration) -> Result<Option<ElevatorId>> {
         match self {
             WaitCondition::AnyElevatorMoving => harness
                 .fleet

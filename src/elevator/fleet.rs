@@ -1,20 +1,14 @@
 use crate::elevator::handle::ElevatorHandle;
-use crate::protocol::{ElevatorCommand, ElevatorId, ElevatorState};
+use crate::protocol::{ElevatorCommand, ElevatorId, ElevatorState, MotorDirection};
 use anyhow::Result;
 use futures::StreamExt;
 use futures::future::try_join_all;
 use futures::stream::FuturesUnordered;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map};
 use std::time::Duration;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Fleet(HashMap<ElevatorId, ElevatorHandle>);
-
-impl From<HashMap<ElevatorId, ElevatorHandle>> for Fleet {
-    fn from(value: HashMap<ElevatorId, ElevatorHandle>) -> Self {
-        Self(value)
-    }
-}
 
 impl Fleet {
     #[must_use]
@@ -24,13 +18,13 @@ impl Fleet {
 
     /// Returns the [`ElevatorId`] of the first elevator transition matching the predicate
     pub async fn race_for(
-        &mut self,
+        &self,
         timeout: Duration,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<ElevatorId> {
         let mut wait_handles: FuturesUnordered<_> = self
             .0
-            .iter_mut()
+            .iter()
             .map(|(&id, handle)| async move {
                 handle
                     .wait_for_transition(timeout, predicate)
@@ -45,13 +39,13 @@ impl Fleet {
 
     /// Wait until all elevators match the predicate
     pub async fn join_all(
-        &mut self,
+        &self,
         timeout: Duration,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<()> {
         let wait_handles = self
             .0
-            .values_mut()
+            .values()
             .map(|handle| handle.wait_for_state(timeout, predicate));
 
         try_join_all(wait_handles).await?;
@@ -60,12 +54,12 @@ impl Fleet {
 
     /// Wait for the specified elevators state to match the predicate
     pub async fn wait_for_elevator(
-        &mut self,
+        &self,
         timeout: Duration,
         id: &ElevatorId,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<()> {
-        let handle = self.0.get_mut(id).unwrap();
+        let handle = self.0.get(id).unwrap();
         handle.wait_for_state(timeout, predicate).await
     }
 
@@ -74,5 +68,44 @@ impl Fleet {
         let connection = self.0.get(id).unwrap();
         connection.command_tx.send(command).await?;
         Ok(())
+    }
+
+    /// Wait for any elevator reaching fatal error state
+    pub fn wait_for_error(&self) -> impl Future<Output = anyhow::Error> + use<> {
+        let cloned_fleet = self.clone();
+
+        async move {
+            let mut wait_handles: FuturesUnordered<_> = cloned_fleet
+                .into_iter()
+                .map(|(id, mut handle)| async move {
+                    loop {
+                        if handle.state_rx.borrow_and_update().out_of_bounds {
+                            return anyhow::anyhow!("Elevator {id:?} drove out of bounds!");
+                        }
+
+                        if handle.state_rx.changed().await.is_err() {
+                            return anyhow::anyhow!("channel closed");
+                        }
+                    }
+                })
+                .collect();
+            wait_handles.next().await.unwrap()
+        }
+    }
+}
+
+impl From<HashMap<ElevatorId, ElevatorHandle>> for Fleet {
+    fn from(value: HashMap<ElevatorId, ElevatorHandle>) -> Self {
+        Self(value)
+    }
+}
+
+impl IntoIterator for Fleet {
+    type Item = (ElevatorId, ElevatorHandle);
+
+    type IntoIter = hash_map::IntoIter<ElevatorId, ElevatorHandle>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
     }
 }

@@ -1,3 +1,4 @@
+use crate::protocol::ElevatorState;
 use std::net::ToSocketAddrs;
 use std::net::{SocketAddr, SocketAddrV4};
 use std::sync::LazyLock;
@@ -8,6 +9,8 @@ pub struct Config {
     pub results_folder: String,
     pub simulator_ips: Vec<SocketAddrV4>,
     pub num_floors: usize,
+    /// Should test output log [`ElevatorState`]
+    pub verbose: bool,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -41,5 +44,17 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
             .expect("NUM_FLOORS environment variable must be set")
             .parse::<usize>()
             .expect("Could not parse NUM_FLOORS as usize"),
+        verbose: std::env::var("OUTPUT_VERBOSE")
+            .unwrap_or_else(|_| "false".to_string())
+            .parse::<bool>()
+            .expect("Could not parse OUTPUT_VERBOSE as boolean"),
     }
 });
+
+impl Config {
+    #[must_use]
+    /// Used to skip serializing when verbose is not enabled
+    pub fn is_not_verbose(_state: &ElevatorState) -> bool {
+        !CONFIG.verbose
+    }
+}

@@ -1,8 +1,9 @@
+use crate::config::Config;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
 /// Index / ID of a specific elevator
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
 pub struct ElevatorId(pub u8);
 
 impl From<ElevatorId> for u8 {
@@ -213,6 +214,7 @@ pub struct Observation {
     /// Wall clock time of the event
     pub unix_us: u128,
     pub event: Event,
+    #[serde(skip_serializing_if = "Config::is_not_verbose")]
     pub state: ElevatorState,
 }
 

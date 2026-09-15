@@ -428,7 +428,18 @@ impl FATTest {
             .emit(OrchestratorEvent::Start(self.name.clone()))?;
         self.run_setup(harness).await?;
         harness.tracer.emit(OrchestratorEvent::SetupComplete)?;
-        self.run_steps(harness).await?;
+
+        let monitor = harness.fleet.wait_for_error();
+
+        tokio::select! {
+            result = self.run_steps(harness) => {
+                result?;
+            }
+            fatal_err = monitor => {
+                return Err(fatal_err);
+            }
+        }
+
         harness.tracer.emit(OrchestratorEvent::TestComplete)
     }
 }

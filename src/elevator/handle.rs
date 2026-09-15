@@ -3,21 +3,24 @@ use anyhow::{Context, Result};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ElevatorHandle {
     pub id: ElevatorId,
+    /// Elevator state watch receiver
     pub state_rx: watch::Receiver<ElevatorState>,
+    /// Elevator command channel
     pub command_tx: mpsc::Sender<ElevatorCommand>,
 }
 
 impl ElevatorHandle {
     /// Waits for a state satisfying the predicate.
     pub async fn wait_for_state(
-        &mut self,
+        &self,
         timeout: Duration,
         predicate: impl Fn(&ElevatorState) -> bool,
     ) -> Result<()> {
-        tokio::time::timeout(timeout, self.state_rx.wait_for(predicate))
+        let mut rx = self.state_rx.clone();
+        tokio::time::timeout(timeout, rx.wait_for(predicate))
             .await
             .context("Timed out waiting for state")?
             .context("State channel closed")?;
@@ -28,16 +31,17 @@ impl ElevatorHandle {
     ///
     /// As opposed to [`ElevatorHandle::wait_for_state`], `wait_for_transition` ignores already-matching current values
     pub async fn wait_for_transition(
-        &mut self,
+        &self,
         timeout: Duration,
         predicate: impl Fn(&ElevatorState) -> bool,
     ) -> Result<()> {
-        let mut was_matching = predicate(&self.state_rx.borrow_and_update());
+        let mut rx = self.state_rx.clone();
+        let mut was_matching = predicate(&rx.borrow_and_update());
 
         tokio::time::timeout(timeout, async {
             loop {
-                self.state_rx.changed().await?;
-                let matched = predicate(&self.state_rx.borrow_and_update());
+                rx.changed().await?;
+                let matched = predicate(&rx.borrow_and_update());
                 if matched && !was_matching {
                     return Ok::<_, watch::error::RecvError>(());
                 }
