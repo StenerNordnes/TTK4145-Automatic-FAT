@@ -1,0 +1,8 @@
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+
+ADD --chmod=755 https://github.com/TTK4145/Project-resources/releases/download/v1.1.3/hall_request_assigner /usr/local/bin/hall_request_assigner
+ENV HALL_REQUEST_ASSIGNER=/usr/local/bin/hall_request_assigner
