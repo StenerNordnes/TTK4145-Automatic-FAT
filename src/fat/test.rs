@@ -221,6 +221,7 @@ impl FATTest {
                 state.direction == MotorDirection::Stop
                     && state.floor == Some(target_floor)
                     && !state.door_light
+                    && state.lights.iter().flatten().all(|on| !on)
             })
             .await
             .context("Timed out waiting for elevators to settle after setup")

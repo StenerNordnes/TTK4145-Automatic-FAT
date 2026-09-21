@@ -1,4 +1,5 @@
 # yaml-language-server: $schema=../schemas/fat-test.schema.json
+# Elevators move, stop, open, and close door as expected.
 name: CAB-NORMAL
 
 setup:
@@ -14,15 +15,23 @@ steps:
     order_type: cab
     elevator: 0
     floor: 3
+
+  - action: wait_for
+    until:
+      condition: elevator_moving
+      elevator: 0
+    timeout_seconds: 2
+
   - action: wait_for
     until:
       condition: door_open
       elevator: 0
       floor: 3
-    timeout_seconds: 30
+    timeout_seconds: 15
 
-verify:
-  - spec: cab_order_served
-    elevator: 0
-    floor: 3
-    within_seconds: 20
+  - action: wait_for
+    until:
+      condition: all_idle
+    timeout_seconds: 15
+
+verify: []

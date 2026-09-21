@@ -1,5 +1,5 @@
 use crate::elevator::handle::ElevatorHandle;
-use crate::protocol::{ElevatorCommand, ElevatorId, ElevatorState, MotorDirection};
+use crate::protocol::{ElevatorCommand, ElevatorId, ElevatorState};
 use anyhow::Result;
 use futures::StreamExt;
 use futures::future::try_join_all;
