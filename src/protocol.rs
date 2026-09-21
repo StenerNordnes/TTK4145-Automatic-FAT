@@ -82,6 +82,10 @@ pub struct ElevatorState {
     pub stop_light: bool,
     pub floor_indicator: Option<Floor>,
     /// Lamp state per floor, indexed by [`OrderType::index`].
+    /// # Example
+    /// ```rust
+    /// state.lights[floor.index()][order_type.index()]
+    /// ```
     pub lights: Vec<[bool; OrderType::ALL.len()]>,
     pub client_connected: bool,
 }

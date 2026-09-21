@@ -16,6 +16,8 @@ pub struct Config {
     pub verbose: bool,
     /// Maximum retries to restart a crashed elevator
     pub max_retries: u32,
+    /// Minimum duration for a door to stay open
+    pub door_open_min_duration_millis: u128,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -57,6 +59,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
             .unwrap_or_else(|_| "2".to_string())
             .parse::<u32>()
             .expect("Could not parse MAX_RETRIES as u32"),
+        door_open_min_duration_millis: 2800,
     }
 });
 

@@ -1,6 +1,6 @@
 use crate::{
     config::CONFIG,
-    fat::{FATTest, Verdict},
+    fat::{FATTest, InvariantError, Verdict},
     harness::Harness,
     trace::{OrchestratorEvent, TraceEntry},
 };
@@ -37,6 +37,8 @@ pub struct FATTestResult {
     pub verdict: Vec<Verdict>,
     /// Trace emitted during the test
     pub trace: Vec<TraceEntry>,
+    /// List of global invatiant violations in the trace
+    pub invariant_errors: Vec<InvariantError>,
 }
 
 impl FATTestResult {
@@ -100,14 +102,16 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
                 .with_context(|| format!("teardown after test {} failed", test.name))?;
         }
 
-        let trace = harness.tracer.get_trace();
-        let verdict = test.verify(&trace).await;
+        let trace = harness.tracer.get_test_trace()?;
+        let invariant_errors = test.verify_invariants(&trace);
+        let verdict = test.verify(&trace);
 
         let res = FATTestResult {
             name: test.name,
             outcome: outcome.into(),
             verdict,
             trace,
+            invariant_errors,
         };
         _ = res.save();
         results.push(res);

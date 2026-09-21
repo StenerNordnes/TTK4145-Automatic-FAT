@@ -1,11 +1,13 @@
 mod condition;
 mod failure;
+mod invariants;
 mod reference;
 mod step;
 mod test;
 mod verification;
 pub use condition::WaitCondition;
-pub use failure::FATError;
+pub use failure::{FATError, InvariantError};
+pub use invariants::Rule;
 pub use reference::{ElevatorMatch, ElevatorRef};
 pub use step::FATStep;
 pub use test::{FATSetup, FATTest};

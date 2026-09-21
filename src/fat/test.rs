@@ -1,6 +1,9 @@
 use crate::{
     config::CONFIG,
-    fat::{ElevatorRef, FATError, FATStep, Verdict, WaitCondition, verification::FATVerification},
+    fat::{
+        ElevatorRef, FATError, FATStep, Rule, Verdict, WaitCondition, failure::InvariantError,
+        verification::FATVerification,
+    },
     harness::Harness,
     protocol::{ElevatorCommand, ElevatorId, Floor, MotorDirection, OrderType},
     trace::{OrchestratorEvent, TraceEntry},
@@ -419,7 +422,23 @@ impl FATTest {
         Ok(())
     }
 
-    pub async fn verify(&self, trace: &Vec<TraceEntry>) -> Vec<Verdict> {
+    #[must_use]
+    pub fn verify_invariants(&self, trace: &[TraceEntry]) -> Vec<InvariantError> {
+        let mut rules = Rule::all();
+        let mut failures = Vec::new();
+
+        for entry in trace {
+            for rule in &mut rules {
+                if let Err(err) = rule.verify_rule(entry) {
+                    failures.push(err);
+                }
+            }
+        }
+        failures
+    }
+
+    #[must_use]
+    pub fn verify(&self, _trace: &[TraceEntry]) -> Vec<Verdict> {
         Vec::new()
     }
 

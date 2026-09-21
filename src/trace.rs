@@ -2,7 +2,7 @@ use crate::{
     fat::{ElevatorRef, WaitCondition},
     protocol::{ElevatorId, Floor, Observation, OrderType},
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -97,14 +97,44 @@ impl Tracer {
         self.trace_tx.clone()
     }
 
-    pub fn get_trace(&mut self) -> Vec<TraceEntry> {
+    /// Get the trace from [`OrchestratorEvent::SetupComplete`] to [`OrchestratorEvent::TestComplete`]
+    pub fn get_test_trace(&mut self) -> Result<Vec<TraceEntry>> {
         let mut trace = Vec::new();
 
         while let Ok(trace_entry) = self.trace_rx.try_recv() {
             trace.push(trace_entry);
         }
 
-        trace
+        let start_idx = trace
+            .iter()
+            .position(|t| {
+                matches!(
+                    t,
+                    TraceEntry::Orchestrator {
+                        event: OrchestratorEvent::SetupComplete,
+                        ..
+                    }
+                )
+            })
+            .ok_or_else(|| anyhow!("Could not find SetupComplete in trace"))?;
+
+        let end_idx = trace
+            .iter()
+            .position(|t| {
+                matches!(
+                    t,
+                    TraceEntry::Orchestrator {
+                        event: OrchestratorEvent::TestComplete,
+                        ..
+                    }
+                )
+            })
+            .ok_or_else(|| anyhow!("Could not find TestComplete in trace"))?;
+
+        let trace = trace[start_idx..=end_idx].to_vec();
+        anyhow::ensure!(!trace.is_empty(), "Trace is empty");
+
+        Ok(trace)
     }
 }
 
