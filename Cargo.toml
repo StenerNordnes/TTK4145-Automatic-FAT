@@ -15,6 +15,7 @@ anyhow = "1.0"
 bollard = "0.21.1"
 dotenvy = "0.15.7"
 serde_json = "1.0.151"
+strum = { version = "0.27", features = ["derive"] }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

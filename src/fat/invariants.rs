@@ -1,15 +1,16 @@
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
-
 use crate::{
     config::CONFIG,
     fat::failure::InvariantError,
-    protocol::{ElevatorId, Event, Floor, Observation, OrderType},
+    protocol::{ElevatorId, Event, Floor, MotorDirection, Observation, OrderType},
     trace::{OrchestratorEvent, TraceEntry},
 };
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use strum::EnumIter;
+use strum::IntoEnumIterator;
 
-#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, EnumIter)]
 pub enum Rule {
     /// Ensure the door is open for the minimum amount of time
     DoorTiming {
@@ -24,22 +25,16 @@ pub enum Rule {
         /// Map of cab orders that have to be serviced
         pending_cab_orders: HashMap<ElevatorId, HashSet<Floor>>,
     },
+    /// Ensure the elevator does not move with door open
+    MovementWithOpenDoor,
+    /// Ensure the door is not open between floors
+    DoorOpenBetweenFloors,
 }
 
 impl Rule {
     #[must_use]
-    pub fn all() -> [Rule; 3] {
-        [
-            Rule::DoorTiming {
-                open_times: HashMap::new(),
-            },
-            Rule::CabOrderIsolation {
-                cab_orders: HashMap::new(),
-            },
-            Rule::CabPersistenceRule {
-                pending_cab_orders: HashMap::new(),
-            },
-        ]
+    pub fn all() -> Vec<Self> {
+        Rule::iter().collect()
     }
 
     pub fn verify_rule(&mut self, entry: &TraceEntry) -> Result<(), InvariantError> {
@@ -65,6 +60,7 @@ impl Rule {
                                 on: true,
                             },
                         state,
+                        unix_us,
                         ..
                     }) => {
                         // Have this elevator been injected with cab order?
@@ -76,6 +72,7 @@ impl Rule {
                             return Err(InvariantError::CabOrderIsolationViolation {
                                 elevator_id: state.id,
                                 floor: *floor,
+                                unix_us: *unix_us,
                             });
                         }
                     }
@@ -110,6 +107,7 @@ impl Rule {
                                     return Err(InvariantError::DoorTimingViolation {
                                         elevator_id: obs.elevator_id,
                                         duration_ms: open_duration_millis,
+                                        unix_us: obs.unix_us,
                                     });
                                 }
                             }
@@ -152,7 +150,7 @@ impl Rule {
                     }
                 }
                 TraceEntry::Orchestrator {
-                    event: OrchestratorEvent::TestComplete,
+                    event: OrchestratorEvent::TestComplete | OrchestratorEvent::TearDown(_),
                     ..
                 } => {
                     let is_all_cleared = pending_cab_orders
@@ -165,6 +163,28 @@ impl Rule {
                     }
                 }
                 TraceEntry::Orchestrator { .. } | TraceEntry::Observation(_) => {}
+            },
+            Rule::MovementWithOpenDoor => match entry {
+                TraceEntry::Observation(obs) => {
+                    if obs.state.direction != MotorDirection::Stop && obs.state.door_light {
+                        return Err(InvariantError::MovementWithDoorOpenViolation {
+                            elevator_id: obs.state.id,
+                            unix_us: obs.unix_us,
+                        });
+                    }
+                }
+                TraceEntry::Orchestrator { .. } => {}
+            },
+            Rule::DoorOpenBetweenFloors => match entry {
+                TraceEntry::Observation(obs) => {
+                    if obs.state.door_light && obs.state.floor.is_none() {
+                        return Err(InvariantError::DoorOpenBetweenFloorsViolation {
+                            elevator_id: obs.state.id,
+                            unix_us: obs.unix_us,
+                        });
+                    }
+                }
+                TraceEntry::Orchestrator { .. } => {}
             },
         }
         Ok(())

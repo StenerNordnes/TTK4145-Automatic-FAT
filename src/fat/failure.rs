@@ -33,11 +33,13 @@ pub enum InvariantError {
     DoorTimingViolation {
         elevator_id: ElevatorId,
         duration_ms: u128,
+        unix_us: u128,
     },
     #[error("Elevator {elevator_id:?} turned on cab light of floor {floor:?} when not supposed to")]
     CabOrderIsolationViolation {
         elevator_id: ElevatorId,
         floor: Floor,
+        unix_us: u128,
     },
     #[error(
         "Some cab orders were never serviced:\n{}",
@@ -47,4 +49,14 @@ pub enum InvariantError {
             .join("\n")
     )]
     LostCabOrders(HashMap<ElevatorId, HashSet<Floor>>),
+    #[error("Elevator {elevator_id:?} moved with the door open")]
+    MovementWithDoorOpenViolation {
+        elevator_id: ElevatorId,
+        unix_us: u128,
+    },
+    #[error("Elevator {elevator_id:?} opened its door between floors")]
+    DoorOpenBetweenFloorsViolation {
+        elevator_id: ElevatorId,
+        unix_us: u128,
+    },
 }

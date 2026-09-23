@@ -98,6 +98,7 @@ impl Tracer {
     }
 
     /// Get the trace from [`OrchestratorEvent::SetupComplete`] to [`OrchestratorEvent::TestComplete`]
+    /// or [`OrchestratorEvent::TearDown`] depending on the outcome of the test.
     pub fn get_test_trace(&mut self) -> Result<Vec<TraceEntry>> {
         let mut trace = Vec::new();
 
@@ -126,10 +127,14 @@ impl Tracer {
                     TraceEntry::Orchestrator {
                         event: OrchestratorEvent::TestComplete,
                         ..
+                    } | TraceEntry::Orchestrator {
+                        // If the test runs into unrecoverable error
+                        event: OrchestratorEvent::TearDown(_),
+                        ..
                     }
                 )
             })
-            .ok_or_else(|| anyhow!("Could not find TestComplete in trace"))?;
+            .ok_or_else(|| anyhow!("Could not find TestComplete or TearDown in trace"))?;
 
         let trace = trace[start_idx..=end_idx].to_vec();
         anyhow::ensure!(!trace.is_empty(), "Trace is empty");
