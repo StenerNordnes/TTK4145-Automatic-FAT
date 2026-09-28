@@ -31,7 +31,7 @@ impl From<Result<()>> for TestOutcome {
 pub struct FATTestResult {
     /// Name of the test
     pub name: String,
-    // /// Outcome of the test. Either a pass or error eg. timeout error
+    /// Outcome of the test. Either a pass or error eg. timeout error
     pub outcome: TestOutcome,
     /// Verdict from test verification step
     pub verdict: Vec<Verdict>,
@@ -68,6 +68,14 @@ pub fn load_all() -> Result<Vec<FATTest>> {
         .filter_map(Result::ok)
         .map(|p| p.path())
         .filter(|p| p.extension().is_some_and(|f| f == "yml" || f == "yaml"))
+        .filter(|p| {
+            if let Some(name) = &CONFIG.test_name {
+                p.file_stem().and_then(|n| n.to_str()) == Some(name.as_str())
+            } else {
+                // If no test name was provided, keep everything
+                true
+            }
+        })
         .collect();
 
     paths.sort();
@@ -113,7 +121,10 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
             trace,
             invariant_errors,
         };
-        _ = res.save();
+
+        res.save()
+            .unwrap_or_else(|e| eprintln!("Failed to save FatTestResult: {e}"));
+
         results.push(res);
     }
 

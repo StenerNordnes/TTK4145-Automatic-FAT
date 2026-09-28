@@ -21,7 +21,7 @@ pub enum Rule {
         cab_orders: HashMap<Floor, HashSet<ElevatorId>>,
     },
     /// Ensure cab orders, when lit, is eventually serviced
-    CabPersistenceRule {
+    CabPersistence {
         /// Map of cab orders that have to be serviced
         pending_cab_orders: HashMap<ElevatorId, HashSet<Floor>>,
     },
@@ -29,6 +29,23 @@ pub enum Rule {
     MovementWithOpenDoor,
     /// Ensure the door is not open between floors
     DoorOpenBetweenFloors,
+    /// Ensure an elevator never stops between floors
+    StoppedBetweenFloors,
+    /// Ensures every hall order is eventually serviced
+    HallPersistence {
+        pending_hall_orders: HashSet<(OrderType, Floor)>,
+    },
+    /// Ensure a door is never closed with the obstruction activated
+    ObstructedDoorClose {
+        /// Current active obstructions per elevator mapped to the latest obstruction command injection
+        current_obstructions: HashSet<ElevatorId>,
+    },
+    /// Ensure the cab lights are turned off when the call is serviced
+    LightSyncRule,
+    /// Ensure an elevator arriving at a floor should not clear both up and down calls simultaneously.
+    DirectionalClearanceRule {
+        cleared_lights: HashMap<ElevatorId, HashSet<(Floor, OrderType)>>,
+    },
 }
 
 impl Rule {
@@ -69,7 +86,7 @@ impl Rule {
                             .is_some_and(|owners| owners.contains(&state.id));
 
                         if !is_legitimate {
-                            return Err(InvariantError::CabOrderIsolationViolation {
+                            return Err(InvariantError::CabOrderIsolation {
                                 elevator_id: state.id,
                                 floor: *floor,
                                 unix_us: *unix_us,
@@ -104,7 +121,7 @@ impl Rule {
                                 let open_duration_millis = (obs.unix_us - open_time) / 1000;
 
                                 if open_duration_millis < CONFIG.door_open_min_duration_millis {
-                                    return Err(InvariantError::DoorTimingViolation {
+                                    return Err(InvariantError::DoorTiming {
                                         elevator_id: obs.elevator_id,
                                         duration_ms: open_duration_millis,
                                         unix_us: obs.unix_us,
@@ -116,7 +133,7 @@ impl Rule {
                     }
                 }
             }
-            Rule::CabPersistenceRule { pending_cab_orders } => match entry {
+            Rule::CabPersistence { pending_cab_orders } => match entry {
                 TraceEntry::Observation(Observation {
                     event:
                         Event::OrderLight {
@@ -167,7 +184,7 @@ impl Rule {
             Rule::MovementWithOpenDoor => match entry {
                 TraceEntry::Observation(obs) => {
                     if obs.state.direction != MotorDirection::Stop && obs.state.door_light {
-                        return Err(InvariantError::MovementWithDoorOpenViolation {
+                        return Err(InvariantError::MovementWithDoorOpen {
                             elevator_id: obs.state.id,
                             unix_us: obs.unix_us,
                         });
@@ -178,8 +195,175 @@ impl Rule {
             Rule::DoorOpenBetweenFloors => match entry {
                 TraceEntry::Observation(obs) => {
                     if obs.state.door_light && obs.state.floor.is_none() {
-                        return Err(InvariantError::DoorOpenBetweenFloorsViolation {
+                        return Err(InvariantError::DoorOpenBetweenFloors {
                             elevator_id: obs.state.id,
+                            unix_us: obs.unix_us,
+                        });
+                    }
+                }
+                TraceEntry::Orchestrator { .. } => {}
+            },
+            Rule::ObstructedDoorClose {
+                current_obstructions,
+            } => match entry {
+                TraceEntry::Observation(obs) => {
+                    if current_obstructions.contains(&obs.elevator_id) {
+                        if obs.state.direction != MotorDirection::Stop {
+                            return Err(InvariantError::MovementWhileObstructed {
+                                elevator_id: obs.elevator_id,
+                                unix_us: obs.unix_us,
+                            });
+                        }
+
+                        if !obs.state.door_light {
+                            return Err(InvariantError::DoorClosedWhileObstructed {
+                                elevator_id: obs.elevator_id,
+                                unix_us: obs.unix_us,
+                            });
+                        }
+                    }
+                }
+                TraceEntry::Orchestrator {
+                    event: OrchestratorEvent::ObstructionSet { elevator, active },
+                    ..
+                } => {
+                    if *active {
+                        current_obstructions.insert(*elevator);
+                    } else {
+                        current_obstructions.remove(elevator);
+                    }
+                }
+                TraceEntry::Orchestrator { .. } => {}
+            },
+            Rule::LightSyncRule => {
+                if let TraceEntry::Observation(Observation {
+                    state,
+                    event: Event::FloorDeparture { floor, .. },
+                    elevator_id,
+                    unix_us,
+                    ..
+                }) = entry
+                    && state.lights[floor.index()][OrderType::Cab.index()]
+                {
+                    return Err(InvariantError::LeaveUnservicedCabOrder {
+                        elevator_id: *elevator_id,
+                        floor: *floor,
+                        unix_us: *unix_us,
+                    });
+                }
+            }
+            Rule::HallPersistence {
+                pending_hall_orders,
+            } => match entry {
+                TraceEntry::Observation(Observation {
+                    event:
+                        Event::OrderLight {
+                            order,
+                            floor,
+                            on: true,
+                        },
+                    state,
+                    ..
+                }) if *order == OrderType::HallUp || *order == OrderType::HallDown => {
+                    // If someone presses the button immediately while door is open, ignore request
+                    let fulfills_immediately = state.floor == Some(*floor)
+                        && state.door_light
+                        && (*order == OrderType::HallUp && state.direction != MotorDirection::Down
+                            || *order == OrderType::HallDown
+                                && state.direction != MotorDirection::Up);
+
+                    if !fulfills_immediately {
+                        pending_hall_orders.insert((*order, *floor));
+                    }
+                }
+                TraceEntry::Observation(Observation {
+                    event: Event::DoorLight { on: true },
+                    state,
+                    ..
+                }) => {
+                    if let Some(floor) = state.floor {
+                        if state.direction != MotorDirection::Down {
+                            pending_hall_orders.remove(&(OrderType::HallUp, floor));
+                        }
+
+                        if state.direction != MotorDirection::Up {
+                            pending_hall_orders.remove(&(OrderType::HallDown, floor));
+                        }
+                    }
+                }
+                TraceEntry::Orchestrator {
+                    event: OrchestratorEvent::TestComplete | OrchestratorEvent::TearDown(_),
+                    ..
+                } => {
+                    if !pending_hall_orders.is_empty() {
+                        return Err(InvariantError::LostHallOrders(pending_hall_orders.clone()));
+                    }
+                }
+                TraceEntry::Observation(_) | TraceEntry::Orchestrator { .. } => {}
+            },
+            Rule::DirectionalClearanceRule { cleared_lights } => match entry {
+                TraceEntry::Observation(Observation {
+                    event:
+                        Event::OrderLight {
+                            order,
+                            on: false,
+                            floor,
+                        },
+                    state,
+                    elevator_id,
+                    ..
+                }) if *order == OrderType::HallUp || *order == OrderType::HallDown => {
+                    // If the door is open, it implies the elevator claims it is serving this order
+                    if state.door_light && state.floor == Some(*floor) {
+                        cleared_lights
+                            .entry(*elevator_id)
+                            .or_default()
+                            .insert((*floor, *order));
+                    }
+                }
+
+                TraceEntry::Observation(Observation {
+                    event: Event::FloorDeparture { floor, direction },
+                    elevator_id,
+                    unix_us,
+                    ..
+                }) => {
+                    if let Some(cleared) = cleared_lights.get_mut(elevator_id) {
+                        if *direction == MotorDirection::Up
+                            && cleared.contains(&(*floor, OrderType::HallDown))
+                        {
+                            return Err(InvariantError::IllegalDirectionalClearance {
+                                elevator_id: *elevator_id,
+                                floor: *floor,
+                                unix_us: *unix_us,
+                                direction: *direction,
+                                order_type: OrderType::HallDown,
+                            });
+                        }
+
+                        if *direction == MotorDirection::Down
+                            && cleared.contains(&(*floor, OrderType::HallUp))
+                        {
+                            return Err(InvariantError::IllegalDirectionalClearance {
+                                elevator_id: *elevator_id,
+                                floor: *floor,
+                                unix_us: *unix_us,
+                                direction: *direction,
+                                order_type: OrderType::HallUp,
+                            });
+                        }
+
+                        // Clear the tracking set for the next floor
+                        cleared.clear();
+                    }
+                }
+                _ => {}
+            },
+            Rule::StoppedBetweenFloors => match entry {
+                TraceEntry::Observation(obs) => {
+                    if obs.state.direction == MotorDirection::Stop && obs.state.floor.is_none() {
+                        return Err(InvariantError::StoppedBetweenFloors {
+                            elevator_id: obs.elevator_id,
                             unix_us: obs.unix_us,
                         });
                     }

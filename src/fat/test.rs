@@ -10,6 +10,7 @@ use crate::{
 };
 
 use anyhow::{Context, Result};
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -47,6 +48,15 @@ impl FATTest {
     pub fn validate(self) -> Result<Self, FATError> {
         let mut errors = Vec::new();
 
+        self.setup
+            .iter()
+            .duplicates_by(|&e| &e.elevator)
+            .for_each(|setup| {
+                errors.push(FATError::DuplicateElevatorSetup {
+                    elevator: setup.elevator,
+                });
+            });
+
         for setup in &self.setup {
             if setup.target_floor.index() >= CONFIG.num_floors {
                 errors.push(FATError::InvalidFloor {
@@ -67,7 +77,7 @@ impl FATTest {
                     ..
                 } => {
                     if *order_type == OrderType::HallDown && floor.index() == 0
-                        || *order_type == OrderType::HallUp && floor.index() == CONFIG.num_floors
+                        || *order_type == OrderType::HallUp && floor.index() == CONFIG.num_floors - 1
                         || floor.index() >= CONFIG.num_floors
                     {
                         errors.push(FATError::InvalidOrder {
@@ -213,16 +223,14 @@ impl FATTest {
         harness
             .fleet
             .join_all(Duration::from_secs(30), |state| {
-                let Some(target_setup) =
-                    self.setup.iter().find(|&setup| setup.elevator == state.id)
-                else {
-                    return false;
-                };
-
-                let target_floor = target_setup.target_floor;
+                let target_floor = self
+                    .setup
+                    .iter()
+                    .find(|&setup| setup.elevator == state.id)
+                    .map(|target_setup| target_setup.target_floor);
 
                 state.direction == MotorDirection::Stop
-                    && state.floor == Some(target_floor)
+                    && (target_floor.is_none() || Some(state.floor) == Some(target_floor))
                     && !state.door_light
                     && state.lights.iter().flatten().all(|on| !on)
             })

@@ -51,7 +51,7 @@ pub enum MotorDirection {
     Stop,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum OrderType {
     HallUp = 0,
@@ -84,7 +84,15 @@ pub struct ElevatorState {
     /// Lamp state per floor, indexed by [`OrderType::index`].
     /// # Example
     /// ```rust
-    /// state.lights[floor.index()][order_type.index()]
+    /// use elevator_orchestrator::protocol::{ElevatorState, Floor, OrderType};
+    ///
+    /// let state = ElevatorState {
+    ///     lights: vec![[false; OrderType::ALL.len()]],
+    ///     ..Default::default()
+    /// };
+    /// let floor = Floor(0);
+    /// let order_type = OrderType::Cab;
+    /// let _is_lit = state.lights[floor.index()][order_type.index()];
     /// ```
     pub lights: Vec<[bool; OrderType::ALL.len()]>,
     pub client_connected: bool,

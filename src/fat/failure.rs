@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     config::CONFIG,
-    protocol::{ElevatorId, Floor, OrderType},
+    protocol::{ElevatorId, Floor, MotorDirection, OrderType},
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -19,6 +19,8 @@ pub enum FATError {
     DuplicateBinding { name: String, location: String },
     #[error("Floor {floor:?} is out of bounds (max floors: {max_floors})")]
     InvalidFloor { floor: usize, max_floors: usize },
+    #[error("Elevator {elevator:?} is defined more than once in setup")]
+    DuplicateElevatorSetup { elevator: ElevatorId },
     #[error("Invalid order {order_type:?} at floor {floor:?}")]
     InvalidOrder { order_type: OrderType, floor: Floor },
     #[error("Packet loss percentage cannot exceed 100%, got {percent}%")]
@@ -30,13 +32,13 @@ pub enum FATError {
 #[derive(Error, Debug, Serialize, Deserialize)]
 pub enum InvariantError {
     #[error("Elevator {elevator_id:?} closed its door too fast. Duration: {duration_ms}ms. Minimum: ({})", CONFIG.door_open_min_duration_millis)]
-    DoorTimingViolation {
+    DoorTiming {
         elevator_id: ElevatorId,
         duration_ms: u128,
         unix_us: u128,
     },
     #[error("Elevator {elevator_id:?} turned on cab light of floor {floor:?} when not supposed to")]
-    CabOrderIsolationViolation {
+    CabOrderIsolation {
         elevator_id: ElevatorId,
         floor: Floor,
         unix_us: u128,
@@ -50,12 +52,51 @@ pub enum InvariantError {
     )]
     LostCabOrders(HashMap<ElevatorId, HashSet<Floor>>),
     #[error("Elevator {elevator_id:?} moved with the door open")]
-    MovementWithDoorOpenViolation {
+    MovementWithDoorOpen {
         elevator_id: ElevatorId,
         unix_us: u128,
     },
     #[error("Elevator {elevator_id:?} opened its door between floors")]
-    DoorOpenBetweenFloorsViolation {
+    DoorOpenBetweenFloors {
+        elevator_id: ElevatorId,
+        unix_us: u128,
+    },
+    #[error("Elevator {elevator_id:?} moved while obstructed")]
+    MovementWhileObstructed {
+        elevator_id: ElevatorId,
+        unix_us: u128,
+    },
+    #[error("Elevator {elevator_id:?} had closed doors while obstructed")]
+    DoorClosedWhileObstructed {
+        elevator_id: ElevatorId,
+        unix_us: u128,
+    },
+    #[error("Elevator {elevator_id:?} left floor {floor:?} with unserviced cab order")]
+    LeaveUnservicedCabOrder {
+        elevator_id: ElevatorId,
+        floor: Floor,
+        unix_us: u128,
+    },
+    #[error(
+        "Some hall orders were never serviced:\n{}",
+        .0.iter()
+            .map(|(id, floors)| format!("  - Elevator {id:?}: {floors:?}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )]
+    LostHallOrders(HashSet<(OrderType, Floor)>),
+    #[error(
+        "Elevator {elevator_id:?} illegally cleared {order_type:?} at floor {floor:?} while moving in direction {direction:?}"
+    )]
+    IllegalDirectionalClearance {
+        elevator_id: ElevatorId,
+        floor: Floor,
+        unix_us: u128,
+        direction: MotorDirection,
+        order_type: OrderType,
+    },
+    #[error("Elevator {elevator_id:?} stopped between floors")]
+    StoppedBetweenFloors {
         elevator_id: ElevatorId,
         unix_us: u128,
     },

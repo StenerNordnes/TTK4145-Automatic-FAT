@@ -129,9 +129,9 @@
         },
         {
           "title": "DoorOpen",
-          "description": "Door lamp is lit. Omit elevator to match any elevator. Omit floor to match any floor.",
+          "description": "Door lamp is lit.",
           "type": "object",
-          "required": ["condition"],
+          "required": ["condition", "elevator", "floor"],
           "properties": {
             "condition": {
               "type": "string",

@@ -50,6 +50,7 @@ impl WaitCondition {
                         && state.floor.is_some()
                         && !state.door_light
                         && state.lights.iter().flatten().all(|on| !on)
+                        && state.client_connected
                 })
                 .await
                 .map(|()| None)
