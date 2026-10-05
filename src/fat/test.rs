@@ -77,7 +77,8 @@ impl FATTest {
                     ..
                 } => {
                     if *order_type == OrderType::HallDown && floor.index() == 0
-                        || *order_type == OrderType::HallUp && floor.index() == CONFIG.num_floors - 1
+                        || *order_type == OrderType::HallUp
+                            && floor.index() == CONFIG.num_floors - 1
                         || floor.index() >= CONFIG.num_floors
                     {
                         errors.push(FATError::InvalidOrder {
@@ -423,7 +424,10 @@ impl FATTest {
 
                     harness.bind_time(capture_time_as);
 
-                    harness.tracer.emit(OrchestratorEvent::SetAlive(*alive))?;
+                    harness.tracer.emit(OrchestratorEvent::SetAlive {
+                        elevator: id,
+                        alive: *alive,
+                    })?;
                 }
             }
         }

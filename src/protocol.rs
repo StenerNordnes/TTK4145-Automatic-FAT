@@ -178,7 +178,6 @@ impl ElevatorState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Event {
-    /// Full state dump
     #[default]
     StartUp,
     ClientConnection {

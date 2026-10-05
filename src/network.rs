@@ -38,6 +38,8 @@ pub struct ElevatorNetwork {
     network: String,
     /// Elevators the orchestrator has taken down
     expected_down: Arc<Mutex<HashSet<ElevatorId>>>,
+    /// Current packetloss settings on every elevator on the network. Used to reapply settings after restarts
+    current_packetloss: Arc<Mutex<u8>>,
 }
 
 impl ElevatorNetwork {
@@ -82,6 +84,7 @@ impl ElevatorNetwork {
             containers: container_id_map,
             network,
             expected_down: Arc::new(Mutex::new(HashSet::new())),
+            current_packetloss: Arc::new(Mutex::new(0)),
         })
     }
 
@@ -97,6 +100,7 @@ impl ElevatorNetwork {
         self.expected_down.lock().await.contains(id)
     }
 
+    /// Clear set of IDs currently expected to be down due to deliberate killing of container
     pub async fn clear_expected_down(&self) {
         self.expected_down.lock().await.clear();
     }
@@ -139,6 +143,9 @@ impl ElevatorNetwork {
     /// Apply packet loss to every elevator interface on the `*_elevator_net`
     /// network, using `tc` from `iproute2`.
     pub async fn set_packet_loss(&self, percent: u8) -> Result<()> {
+        let mut curr_packetloss = self.current_packetloss.lock().await;
+        *curr_packetloss = percent;
+
         let tc = if percent == 0 {
             // Removes the netem rule when percentage is 0
             "tc qdisc del dev $dev root || true".to_string()
@@ -172,7 +179,11 @@ impl ElevatorNetwork {
                 Ok(())
                 | Err(DockerResponseServerError {
                     status_code: 304, ..
-                }) => {}
+                }) => {
+                    // Reapply packetloss on start
+                    let packet_loss = *self.current_packetloss.lock().await;
+                    self.set_packet_loss(packet_loss).await?;
+                }
                 Err(e) => return Err(e.into()),
             }
             self.expected_down.lock().await.remove(id);

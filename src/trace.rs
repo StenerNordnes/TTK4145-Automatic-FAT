@@ -66,7 +66,10 @@ pub enum OrchestratorEvent {
         elevator: ElevatorId,
         pressed: bool,
     },
-    SetAlive(bool),
+    SetAlive {
+        elevator: ElevatorId,
+        alive: bool,
+    },
     Captured {
         name: ElevatorRef,
         elevator: ElevatorId,
