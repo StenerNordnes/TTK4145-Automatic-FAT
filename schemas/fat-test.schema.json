@@ -401,7 +401,7 @@
             "capture_time_as": {
               "type": "string",
               "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
-              "description": "Bind the timestamp at which this step executed to this variable name"
+              "description": "Bind the timestamp at which this step is executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -410,7 +410,7 @@
           "title": "SetAlive",
           "description": "Kill or resurrect an elevator container",
           "type": "object",
-          "required": ["action", "alive"],
+          "required": ["action", "alive", "elevator"],
           "properties": {
             "action": {
               "type": "string",
@@ -422,6 +422,11 @@
             "elevator": {
               "type": "integer",
               "minimum": 0
+            },
+            "capture_time_as": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+              "description": "Bind the timestamp at which this step is executed to this variable name"
             }
           },
           "additionalProperties": false
@@ -448,7 +453,7 @@
               "minimum": 0
             },
             "within_seconds": {
-              "type": "number",
+              "type": "integer",
               "minimum": 0
             },
             "clock_starts_at": {
@@ -480,7 +485,7 @@
               "default": "any"
             },
             "within_seconds": {
-              "type": "number",
+              "type": "integer",
               "minimum": 0
             },
             "clock_starts_at": {

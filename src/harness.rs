@@ -13,6 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[derive(Debug)]
 pub struct Harness {
     /// newtype over `HashMap<ElevatorId, ElevatorHandle>`
     pub fleet: Fleet,
@@ -106,7 +107,7 @@ impl Harness {
                 .map(|(id, mut handle)| {
                     let network = network.clone();
                     let mut was_connected = true;
-                    
+
                     async move {
                         let mut respawns = 0;
                         loop {

@@ -3,6 +3,7 @@ use clap::Parser;
 use std::net::ToSocketAddrs;
 use std::net::{SocketAddr, SocketAddrV4};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 fn parse_simulator_ip(addr: &str) -> Result<SocketAddrV4, String> {
     let addr = addr.trim();
@@ -17,6 +18,13 @@ fn parse_simulator_ip(addr: &str) -> Result<SocketAddrV4, String> {
             }
         })
         .ok_or_else(|| format!("No IPv4 address found for '{addr}'"))
+}
+
+fn parse_duration_millis(arg: &str) -> Result<Duration, String> {
+    let millis = arg
+        .parse::<u64>()
+        .map_err(|e| format!("Invalid duration: {e}"))?;
+    Ok(Duration::from_millis(millis))
 }
 
 #[derive(Parser, Debug)]
@@ -55,6 +63,14 @@ pub struct Config {
     /// Specific test name to run. If omitted, runs all tests.
     #[arg(short, long)]
     pub test_name: Option<String>,
+
+    /// Max attempts to inject orders
+    #[arg(long, env = "MAX_ORDER_RETRIES", default_value_t = 3)]
+    pub max_order_retries: u32,
+
+    /// Timeout for the elevator to confirm an order by turning on the light in milliseconds
+    #[arg(long, env = "ORDER_CONFIRMATION_TIMEOUT", default_value = "1000", value_parser = parse_duration_millis)]
+    pub order_confirmation_timeout_millis: Duration,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {

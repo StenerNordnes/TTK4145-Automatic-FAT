@@ -17,7 +17,9 @@ impl Fleet {
     }
 
     /// Returns the [`ElevatorId`] of the first elevator transition matching the predicate
-    pub async fn race_for(
+    ///
+    /// Edge-triggered, so matches only on the next transition after waiting
+    pub async fn race_for_transition(
         &self,
         timeout: Duration,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
@@ -30,6 +32,26 @@ impl Fleet {
                     .wait_for_transition(timeout, predicate)
                     .await
                     .map(|()| id)
+            })
+            .collect();
+
+        // Wait only for the first future
+        wait_handles.next().await.unwrap()
+    }
+
+    /// Returns the [`ElevatorId`] of the first elevator matching the predicate.
+    ///
+    /// Level-triggered, so matches on existing state before waiting
+    pub async fn race_for_state(
+        &self,
+        timeout: Duration,
+        predicate: impl Fn(&ElevatorState) -> bool + Copy,
+    ) -> Result<ElevatorId> {
+        let mut wait_handles: FuturesUnordered<_> = self
+            .0
+            .iter()
+            .map(|(&id, handle)| async move {
+                handle.wait_for_state(timeout, predicate).await.map(|()| id)
             })
             .collect();
 

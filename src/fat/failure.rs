@@ -71,10 +71,11 @@ pub enum InvariantError {
         elevator_id: ElevatorId,
         unix_us: u128,
     },
-    #[error("Elevator {elevator_id:?} left floor {floor:?} with unserviced cab order")]
-    LeaveUnservicedCabOrder {
+    #[error("Elevator {elevator_id:?} left floor {floor:?} with unserviced {order:?} order")]
+    LeaveUnservicedOrder {
         elevator_id: ElevatorId,
         floor: Floor,
+        order: OrderType,
         unix_us: u128,
     },
     #[error(
@@ -98,6 +99,18 @@ pub enum InvariantError {
     #[error("Elevator {elevator_id:?} stopped between floors")]
     StoppedBetweenFloors {
         elevator_id: ElevatorId,
+        unix_us: u128,
+    },
+    #[error("Order {order:?} at floor {floor:?} was not confirmed within {:?}", CONFIG.order_confirmation_timeout_millis)]
+    OrderConfirmationTimeout {
+        order: OrderType,
+        floor: Floor,
+        unix_us: u128,
+    },
+    #[error("Elevator {elevator_id:?} closed the door {duration_ms}ms after obstruction")]
+    ObstructionDoorTiming {
+        elevator_id: ElevatorId,
+        duration_ms: u128,
         unix_us: u128,
     },
 }

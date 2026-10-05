@@ -12,10 +12,20 @@ use strum::IntoEnumIterator;
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, EnumIter)]
 pub enum Rule {
-    /// Ensure the door is open for the minimum amount of time
-    DoorTiming {
-        open_times: HashMap<ElevatorId, u128>,
+    // ------- SAFETY ---------
+    /// Ensure the elevator does not move with door open
+    MovementWithOpenDoor,
+    /// Ensure the door is not open between floors
+    DoorOpenBetweenFloors,
+    /// Ensure an elevator never stops between floors
+    StoppedBetweenFloors,
+    /// Ensure a door is never closed with the obstruction activated
+    ObstructedDoorClose {
+        /// Current active obstructions per elevator mapped to the latest obstruction command injection
+        current_obstructions: HashSet<ElevatorId>,
     },
+
+    // ------- ORDERS ---------
     /// Ensure cab orders are not shared between workspaces
     CabOrderIsolation {
         cab_orders: HashMap<Floor, HashSet<ElevatorId>>,
@@ -25,27 +35,35 @@ pub enum Rule {
         /// Map of cab orders that have to be serviced
         pending_cab_orders: HashMap<ElevatorId, HashSet<Floor>>,
     },
-    /// Ensure the elevator does not move with door open
-    MovementWithOpenDoor,
-    /// Ensure the door is not open between floors
-    DoorOpenBetweenFloors,
-    /// Ensure an elevator never stops between floors
-    StoppedBetweenFloors,
     /// Ensures every hall order is eventually serviced
     HallPersistence {
         pending_hall_orders: HashSet<(OrderType, Floor)>,
     },
-    /// Ensure a door is never closed with the obstruction activated
-    ObstructedDoorClose {
-        /// Current active obstructions per elevator mapped to the latest obstruction command injection
-        current_obstructions: HashSet<ElevatorId>,
-    },
-    /// Ensure the cab lights are turned off when the call is serviced
-    LightSyncRule,
     /// Ensure an elevator arriving at a floor should not clear both up and down calls simultaneously.
     DirectionalClearanceRule {
         cleared_lights: HashMap<ElevatorId, HashSet<(Floor, OrderType)>>,
     },
+    /// Ensure the cab lights are turned off when the call is serviced
+    LightSyncRule,
+
+    // ------ TIMING ---------
+    /// Ensure the door is open for the minimum amount of time
+    DoorTiming {
+        open_times: HashMap<ElevatorId, u128>,
+    },
+    /// Ensure the door stays open for [`Config::door_open_min_duration_millis`] after obstruction ends
+    ObstructionDoorTiming {
+        obstruction_end_times: HashMap<ElevatorId, u128>,
+    },
+    /// Ensure a pressed button lights up within the max retry attempts
+    LightResponse {
+        disconnected: HashSet<ElevatorId>,
+        dead: HashSet<ElevatorId>,
+    },
+
+    // ------- MISC -----------
+    /// Ensure the elevator does not stop on floors with no orders unecessarily
+    NoUnecessaryStops,
 }
 
 impl Rule {
@@ -64,6 +82,7 @@ impl Rule {
                                 order: OrderType::Cab,
                                 elevator_id,
                                 floor,
+                                ..
                             },
                         ..
                     } => {
@@ -238,18 +257,32 @@ impl Rule {
             Rule::LightSyncRule => {
                 if let TraceEntry::Observation(Observation {
                     state,
-                    event: Event::FloorDeparture { floor, .. },
+                    event: Event::FloorDeparture { floor, direction },
                     elevator_id,
                     unix_us,
                     ..
                 }) = entry
-                    && state.lights[floor.index()][OrderType::Cab.index()]
                 {
-                    return Err(InvariantError::LeaveUnservicedCabOrder {
-                        elevator_id: *elevator_id,
-                        floor: *floor,
-                        unix_us: *unix_us,
-                    });
+                    let lit = state.lights[floor.index()];
+                    let unserviced = if lit[OrderType::Cab.index()] {
+                        Some(OrderType::Cab)
+                    } else if *direction == MotorDirection::Up && lit[OrderType::HallUp.index()] {
+                        Some(OrderType::HallUp)
+                    } else if *direction == MotorDirection::Down && lit[OrderType::HallDown.index()]
+                    {
+                        Some(OrderType::HallDown)
+                    } else {
+                        None
+                    };
+
+                    if let Some(order) = unserviced {
+                        return Err(InvariantError::LeaveUnservicedOrder {
+                            elevator_id: *elevator_id,
+                            floor: *floor,
+                            order,
+                            unix_us: *unix_us,
+                        });
+                    }
                 }
             }
             Rule::HallPersistence {
@@ -370,6 +403,87 @@ impl Rule {
                 }
                 TraceEntry::Orchestrator { .. } => {}
             },
+            Rule::LightResponse { disconnected, dead } => match entry {
+                TraceEntry::Orchestrator {
+                    event: OrchestratorEvent::SetAlive { elevator, alive },
+                    ..
+                } => {
+                    if *alive {
+                        dead.remove(elevator);
+                    } else {
+                        dead.insert(*elevator);
+                    }
+                }
+                TraceEntry::Orchestrator {
+                    event:
+                        OrchestratorEvent::NetworkConnectionSet {
+                            elevator,
+                            connected,
+                        },
+                    ..
+                } => {
+                    if *connected {
+                        disconnected.remove(elevator);
+                    } else {
+                        disconnected.insert(*elevator);
+                    }
+                }
+                TraceEntry::Orchestrator {
+                    unix_us,
+                    event:
+                        OrchestratorEvent::OrderUnconfirmed {
+                            elevator_id,
+                            order,
+                            floor,
+                        },
+                } => {
+                    // Return error unless elevator is dead or it is an hall order on a disconnected elevator
+                    if !dead.contains(elevator_id)
+                        && (!order.is_hall_order() || !disconnected.contains(elevator_id))
+                    {
+                        return Err(InvariantError::OrderConfirmationTimeout {
+                            order: *order,
+                            floor: *floor,
+                            unix_us: *unix_us,
+                        });
+                    }
+                }
+                TraceEntry::Observation(_) | TraceEntry::Orchestrator { .. } => {}
+            },
+            Rule::ObstructionDoorTiming {
+                obstruction_end_times,
+            } => match entry {
+                TraceEntry::Orchestrator {
+                    unix_us,
+                    event:
+                        OrchestratorEvent::ObstructionSet {
+                            elevator,
+                            active: false,
+                        },
+                } => {
+                    obstruction_end_times.insert(*elevator, *unix_us);
+                }
+                TraceEntry::Observation(Observation {
+                    event: Event::DoorLight { on: false },
+                    elevator_id,
+                    unix_us,
+                    ..
+                }) => {
+                    if let Some(end_time) = obstruction_end_times.remove(elevator_id) {
+                        let open_after_release_millis = (unix_us - end_time) / 1000;
+
+                        if open_after_release_millis < CONFIG.door_open_min_duration_millis {
+                            return Err(InvariantError::ObstructionDoorTiming {
+                                elevator_id: *elevator_id,
+                                duration_ms: open_after_release_millis,
+                                unix_us: *unix_us,
+                            });
+                        }
+                    }
+                }
+                TraceEntry::Orchestrator { .. } | TraceEntry::Observation(_) => {}
+            },
+            Rule::NoUnecessaryStops => {}
         }
         Ok(())
     }

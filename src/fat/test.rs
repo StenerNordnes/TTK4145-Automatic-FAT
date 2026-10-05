@@ -152,7 +152,7 @@ impl FATTest {
                         } => {
                             if *order_type == OrderType::HallDown && floor.index() == 0
                                 || *order_type == OrderType::HallUp
-                                    && floor.index() == CONFIG.num_floors
+                                    && floor.index() == CONFIG.num_floors - 1
                                 || floor.index() >= CONFIG.num_floors
                             {
                                 errors.push(FATError::InvalidOrder {
@@ -251,7 +251,9 @@ impl FATTest {
                     let id = harness.resolve_variable(elevator)?;
                     harness.bind_time(capture_time_as);
 
-                    harness
+                    let mut confirmed = false;
+                    for attempt in 1..=CONFIG.max_order_retries {
+                        harness
                         .fleet
                         .send_command(
                             &id,
@@ -264,11 +266,38 @@ impl FATTest {
                         .await
                         .with_context(|| format!("Failed to send PressButton command with {order_type:?} to elevator {elevator:?} at floor {floor:?}"))?;
 
-                    harness.tracer.emit(OrchestratorEvent::OrderInjected {
-                        elevator_id: id,
-                        order: *order_type,
-                        floor: *floor,
-                    })?;
+                        harness.tracer.emit(OrchestratorEvent::OrderInjected {
+                            elevator_id: id,
+                            order: *order_type,
+                            floor: *floor,
+                            attempt,
+                        })?;
+
+                        confirmed = harness
+                            .fleet
+                            .wait_for_elevator(
+                                CONFIG.order_confirmation_timeout_millis,
+                                &id,
+                                |state| {
+                                    state.lights[floor.index()][order_type.index()]
+                                        || (state.door_light && state.floor == Some(*floor))
+                                },
+                            )
+                            .await
+                            .is_ok();
+
+                        if confirmed {
+                            break;
+                        }
+                    }
+
+                    if !confirmed {
+                        harness.tracer.emit(OrchestratorEvent::OrderUnconfirmed {
+                            elevator_id: id,
+                            order: *order_type,
+                            floor: *floor,
+                        })?;
+                    }
                 }
                 FATStep::Wait { seconds } => {
                     harness.tracer.emit(OrchestratorEvent::Wait)?;
@@ -285,8 +314,6 @@ impl FATTest {
                         .tracer
                         .emit(OrchestratorEvent::WaitFor(until.clone()))?;
 
-                    harness.bind_time(capture_time_as);
-
                     if let Some(id) = until.wait(harness, *timeout).await?
                         && let Some(name) = capture_as
                     {
@@ -296,6 +323,9 @@ impl FATTest {
                             elevator: id,
                         })?;
                     }
+
+                    // Bind time to when the condition is met
+                    harness.bind_time(capture_time_as);
                 }
                 FATStep::SetObstruction {
                     elevator,

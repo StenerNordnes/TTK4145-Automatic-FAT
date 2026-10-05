@@ -29,7 +29,7 @@ fn elevator_id(c: &ContainerSummary) -> Option<ElevatorId> {
         .map(ElevatorId)
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ElevatorNetwork {
     docker: Docker,
     /// Container ID for each elevator.

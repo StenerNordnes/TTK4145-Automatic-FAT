@@ -66,6 +66,11 @@ impl OrderType {
     pub const fn index(self) -> usize {
         self as usize
     }
+
+    #[must_use]
+    pub fn is_hall_order(&self) -> bool {
+        *self == OrderType::HallDown || *self == OrderType::HallUp
+    }
 }
 
 /// The observable state of one simulated elevator.

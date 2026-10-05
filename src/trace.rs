@@ -52,6 +52,7 @@ pub enum OrchestratorEvent {
         elevator_id: ElevatorId,
         order: OrderType,
         floor: Floor,
+        attempt: u32,
     },
     /// The motor was either enabled or disabled
     MotorSet {
@@ -75,8 +76,14 @@ pub enum OrchestratorEvent {
         elevator: ElevatorId,
     },
     TearDown(String),
+    OrderUnconfirmed {
+        elevator_id: ElevatorId,
+        order: OrderType,
+        floor: Floor,
+    },
 }
 
+#[derive(Debug)]
 pub struct Tracer {
     trace_tx: mpsc::UnboundedSender<TraceEntry>,
     trace_rx: mpsc::UnboundedReceiver<TraceEntry>,

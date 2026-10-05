@@ -38,7 +38,7 @@ impl WaitCondition {
         match self {
             WaitCondition::AnyElevatorMoving => harness
                 .fleet
-                .race_for(timeout, |state| state.direction != MotorDirection::Stop)
+                .race_for_state(timeout, |state| state.direction != MotorDirection::Stop)
                 .await
                 .map(Some)
                 .context("Timed out waiting for AnyElevatorMoving"),
@@ -102,7 +102,7 @@ impl WaitCondition {
                 } else {
                     harness
                         .fleet
-                        .race_for(timeout, |state| {
+                        .race_for_transition(timeout, |state| {
                             state.lights[floor.index()][order_type.index()] == *on
                         })
                         .await
