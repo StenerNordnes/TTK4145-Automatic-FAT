@@ -85,7 +85,16 @@ pub enum InvariantError {
             .collect::<Vec<_>>()
             .join("\n")
     )]
-    LostHallOrders(HashSet<(OrderType, Floor)>),
+    LostHallOrders(HashMap<ElevatorId, HashSet<(OrderType, Floor)>>),
+    #[error(
+        "Elevator {elevator_id:?} cleared {order:?} at floor {floor:?} without it being serviced"
+    )]
+    ClearedUnservicedOrder {
+        elevator_id: ElevatorId,
+        floor: Floor,
+        order: OrderType,
+        unix_us: u128,
+    },
     #[error(
         "Elevator {elevator_id:?} illegally cleared {order_type:?} at floor {floor:?} while moving in direction {direction:?}"
     )]

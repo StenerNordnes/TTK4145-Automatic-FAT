@@ -61,6 +61,7 @@ pub enum OrderType {
 
 impl OrderType {
     pub const ALL: [OrderType; 3] = [OrderType::HallUp, OrderType::HallDown, OrderType::Cab];
+    pub const HALL: [OrderType; 2] = [OrderType::HallUp, OrderType::HallDown];
 
     #[must_use]
     pub const fn index(self) -> usize {

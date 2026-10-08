@@ -57,8 +57,12 @@ pub struct Config {
     pub max_retries: u32,
 
     /// Minimum duration for a door to stay open
-    #[arg(long, env = "DOOR_OPEN_MIN_DURATION", default_value_t = 2800)]
+    #[arg(long, env = "DOOR_OPEN_MIN_DURATION", default_value_t = 3000)]
     pub door_open_min_duration_millis: u128,
+
+    /// Door open time leeway to still count within [`door_open_min_duration_millis`]
+    #[arg(long, env = "DOOR_OPEN_LEEWAY", default_value_t = 200)]
+    pub door_open_leeway_millis: u128,
 
     /// Specific test name to run. If omitted, runs all tests.
     #[arg(short, long)]
