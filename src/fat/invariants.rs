@@ -47,7 +47,6 @@ pub enum Rule {
         /// Killed programs cannot clear their lamps
         dead: HashSet<ElevatorId>,
     },
-
     /// Ensure an elevator arriving at a floor should not clear both up and down calls simultaneously.
     DirectionalClearanceRule {
         cleared_lights: HashMap<ElevatorId, HashSet<(Floor, OrderType)>>,
