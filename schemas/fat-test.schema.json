@@ -430,6 +430,47 @@
             }
           },
           "additionalProperties": false
+        },
+        {
+          "title": "Repeat",
+          "description": "Execute a sequence of steps repeatedly",
+          "type": "object",
+          "required": ["action", "times", "steps"],
+          "properties": {
+            "action": {
+              "const": "repeat"
+            },
+            "times": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/FATStep"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "InjectRandomOrder",
+          "description": "Inject an order to a randomly selected elevator and valid floor",
+          "type": "object",
+          "required": ["action"],
+          "properties": {
+            "action": {
+              "const": "inject_random_order"
+            },
+            "order_type": {
+              "type": "string",
+              "enum": ["random", "cab", "hall_up", "hall_down"],
+              "default": "random"
+            }
+          },
+          "additionalProperties": false
         }
       ]
     },

@@ -20,7 +20,7 @@ async fn main() -> Result<()> {
             .map(ElevatorConnection::new),
     )
     .await
-    .unwrap();
+    .expect("Failed to connect to elevators");
 
     let tracer = Tracer::new();
 

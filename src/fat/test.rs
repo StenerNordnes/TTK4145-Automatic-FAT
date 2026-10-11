@@ -166,7 +166,7 @@ impl FATTest {
                         }
                     }
                 }
-                FATStep::Wait { .. } => {}
+                FATStep::Wait { .. } | FATStep::Repeat { .. } | FATStep::InjectRandomOrder => {}
             }
         }
 
@@ -189,7 +189,7 @@ impl FATTest {
         Ok(self)
     }
 
-    pub async fn run_setup(&self, harness: &mut Harness) -> Result<()> {
+    async fn run_setup(&self, harness: &mut Harness) -> Result<()> {
         harness
             .fleet
             .join_all(Duration::from_secs(30), |state| {
@@ -239,227 +239,9 @@ impl FATTest {
             .context("Timed out waiting for elevators to settle after setup")
     }
 
-    pub async fn run_steps(&self, harness: &mut Harness) -> Result<()> {
+    async fn run_steps(&self, harness: &mut Harness) -> Result<()> {
         for test_step in &self.steps {
-            match test_step {
-                FATStep::InjectOrder {
-                    order_type,
-                    elevator,
-                    floor,
-                    capture_time_as,
-                } => {
-                    let id = harness.resolve_variable(elevator)?;
-                    harness.bind_time(capture_time_as);
-
-                    let mut confirmed = false;
-                    for attempt in 1..=CONFIG.max_order_retries {
-                        harness
-                        .fleet
-                        .send_command(
-                            &id,
-                            ElevatorCommand::PressButton {
-                                floor: *floor,
-                                order: *order_type,
-                                hold: false,
-                            },
-                        )
-                        .await
-                        .with_context(|| format!("Failed to send PressButton command with {order_type:?} to elevator {elevator:?} at floor {floor:?}"))?;
-
-                        harness.tracer.emit(OrchestratorEvent::OrderInjected {
-                            elevator_id: id,
-                            order: *order_type,
-                            floor: *floor,
-                            attempt,
-                        })?;
-
-                        confirmed = harness
-                            .fleet
-                            .wait_for_elevator(
-                                CONFIG.order_confirmation_timeout_millis,
-                                &id,
-                                |state| {
-                                    state.lights[floor.index()][order_type.index()]
-                                        || (state.door_light && state.floor == Some(*floor))
-                                },
-                            )
-                            .await
-                            .is_ok();
-
-                        if confirmed {
-                            break;
-                        }
-                    }
-
-                    if !confirmed {
-                        harness.tracer.emit(OrchestratorEvent::OrderUnconfirmed {
-                            elevator_id: id,
-                            order: *order_type,
-                            floor: *floor,
-                        })?;
-                    }
-                }
-                FATStep::Wait { seconds } => {
-                    harness.tracer.emit(OrchestratorEvent::Wait)?;
-                    tokio::time::sleep(Duration::from_secs(*seconds)).await;
-                }
-                FATStep::WaitFor {
-                    timeout,
-                    until,
-                    capture_as,
-                    capture_time_as,
-                    ..
-                } => {
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::WaitFor(until.clone()))?;
-
-                    if let Some(id) = until.wait(harness, *timeout).await?
-                        && let Some(name) = capture_as
-                    {
-                        harness.bind_variable(name, id);
-                        harness.tracer.emit(OrchestratorEvent::Captured {
-                            name: name.clone(),
-                            elevator: id,
-                        })?;
-                    }
-
-                    // Bind time to when the condition is met
-                    harness.bind_time(capture_time_as);
-                }
-                FATStep::SetObstruction {
-                    elevator,
-                    active,
-                    capture_time_as,
-                } => {
-                    let id = harness.resolve_variable(elevator)?;
-
-                    harness
-                        .fleet
-                        .send_command(&id, ElevatorCommand::SetObstruction { active: *active })
-                        .await
-                        .with_context(|| {
-                            format!("Failed to send SetObstruction command active: {active}")
-                        })?;
-
-                    harness.bind_time(capture_time_as);
-
-                    harness.tracer.emit(OrchestratorEvent::ObstructionSet {
-                        elevator: id,
-                        active: *active,
-                    })?;
-                }
-                FATStep::SetMotor {
-                    elevator,
-                    enabled,
-                    capture_time_as,
-                } => {
-                    let id = harness.resolve_variable(elevator)?;
-
-                    harness
-                        .fleet
-                        .send_command(&id, ElevatorCommand::SetMotor { enabled: *enabled })
-                        .await
-                        .with_context(|| {
-                            format!("Failed to send SetMotor command enabled: {enabled}")
-                        })?;
-
-                    harness.bind_time(capture_time_as);
-
-                    harness.tracer.emit(OrchestratorEvent::MotorSet {
-                        elevator: id,
-                        enabled: *enabled,
-                    })?;
-                }
-                FATStep::SetNetwork {
-                    connected,
-                    elevator,
-                    capture_time_as,
-                } => {
-                    let id = harness.resolve_variable(elevator)?;
-
-                    harness
-                        .network
-                        .set_connected(&id, *connected)
-                        .await
-                        .with_context(|| {
-                            format!("Failed to set network connected: {connected} to elevator {elevator:?}")
-                        })?;
-
-                    harness.bind_time(capture_time_as);
-
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::NetworkConnectionSet {
-                            elevator: id,
-                            connected: *connected,
-                        })?;
-                }
-                FATStep::SetPacketLoss {
-                    percent,
-                    capture_time_as,
-                } => {
-                    harness
-                        .network
-                        .set_packet_loss(*percent)
-                        .await
-                        .with_context(|| format!("Failed to set packet loss to {percent}%"))?;
-
-                    harness.bind_time(capture_time_as);
-
-                    harness
-                        .tracer
-                        .emit(OrchestratorEvent::PacketLossSet { percent: *percent })?;
-                }
-                FATStep::SetStopButton {
-                    elevator,
-                    pressed,
-                    capture_time_as,
-                } => {
-                    let id = harness.resolve_variable(elevator)?;
-
-                    harness
-                        .fleet
-                        .send_command(
-                            &id,
-                            ElevatorCommand::SetStopButton { pressed: *pressed },
-                        )
-                        .await
-                        .with_context(|| format!("Failed to send SetStopButton command to pressed: {pressed} for elevator {elevator:?}"))?;
-
-                    harness.bind_time(capture_time_as);
-
-                    harness.tracer.emit(OrchestratorEvent::StopButtonSet {
-                        elevator: id,
-                        pressed: *pressed,
-                    })?;
-                }
-                FATStep::SetAlive {
-                    elevator,
-                    alive,
-                    capture_time_as,
-                } => {
-                    let id = harness.resolve_variable(elevator)?;
-
-                    harness
-                        .network
-                        .set_elevator_alive(&id, *alive)
-                        .await
-                        .with_context(|| {
-                            format!(
-                                "Failed to {} elevator {elevator:?} container",
-                                if *alive { "ressurect" } else { "kill" }
-                            )
-                        })?;
-
-                    harness.bind_time(capture_time_as);
-
-                    harness.tracer.emit(OrchestratorEvent::SetAlive {
-                        elevator: id,
-                        alive: *alive,
-                    })?;
-                }
-            }
+            test_step.execute(harness).await?;
         }
         Ok(())
     }
