@@ -4,6 +4,8 @@ use crate::harness::Harness;
 use crate::protocol::{ElevatorCommand, Floor, OrderType};
 use crate::trace::OrchestratorEvent;
 use anyhow::{Context, Result};
+use rand::RngExt;
+use rand::seq::IndexedRandom;
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSeconds, serde_as};
 use std::time::Duration;
@@ -301,8 +303,87 @@ impl FATStep {
                     }
                 }
             }
-            FATStep::InjectRandomOrder => {}
+            FATStep::InjectRandomOrder => {
+                let rng = &mut rand::rng();
+
+                let id = harness
+                    .fleet
+                    .get_elevators()
+                    .choose(rng)
+                    .copied()
+                    .context("Cannot choose a random elevator from an empty fleet")?;
+
+                let order = OrderType::ALL
+                    .choose(rng)
+                    .context("No order types available")?
+                    .to_owned();
+
+                let floor = match order {
+                    OrderType::Cab => rng.random_range(0..CONFIG.num_floors),
+                    OrderType::HallUp => rng.random_range(0..CONFIG.num_floors - 1),
+                    OrderType::HallDown => rng.random_range(1..CONFIG.num_floors),
+                }
+                .into();
+
+                let mut confirmed = false;
+                for attempt in 1..=CONFIG.max_order_retries {
+                    harness
+                    .fleet
+                    .send_command(
+                        &id,
+                        ElevatorCommand::PressButton {
+                            floor,
+                            order,
+                            hold: false,
+                        },
+                    )
+                    .await
+                    .with_context(|| format!("Failed to send PressButton command with {order:?} to elevator {id:?} at floor {floor:?}"))?;
+
+                    harness.tracer.emit(OrchestratorEvent::OrderInjected {
+                        elevator_id: id,
+                        order,
+                        floor,
+                        attempt,
+                    })?;
+
+                    confirmed = harness
+                        .fleet
+                        .wait_for_elevator(CONFIG.order_confirmation_timeout_millis, &id, |state| {
+                            state.lights[floor.index()][order.index()]
+                                || (state.door_light && state.floor == Some(floor))
+                        })
+                        .await
+                        .is_ok();
+
+                    if confirmed {
+                        break;
+                    }
+                }
+
+                if !confirmed {
+                    harness.tracer.emit(OrchestratorEvent::OrderUnconfirmed {
+                        elevator_id: id,
+                        order,
+                        floor,
+                    })?;
+                }
+            }
         }
+        Ok(())
+    }
+
+    pub fn validate_repeat(&self, depth: u32) -> Result<()> {
+        if let FATStep::Repeat { steps, .. } = self {
+            let depth = depth + 1;
+
+            anyhow::ensure!(depth <= 100, "maximum repeat nesting depth of 100 exceeded");
+
+            steps
+                .iter()
+                .try_for_each(|step| step.validate_repeat(depth))?;
+        }
+
         Ok(())
     }
 }

@@ -170,6 +170,15 @@ impl FATTest {
             }
         }
 
+        if self
+            .steps
+            .iter()
+            .try_for_each(|step| step.validate_repeat(0))
+            .is_err()
+        {
+            errors.push(FATError::RecursionDepthExceeded);
+        }
+
         let binding_errors = variable_bindings.iter().filter_map(|(&binding, count)| {
             if *count == 1 {
                 Some(FATError::UnboundVariable {

@@ -25,6 +25,8 @@ pub enum FATError {
     InvalidOrder { order_type: OrderType, floor: Floor },
     #[error("Packet loss percentage cannot exceed 100%, got {percent}%")]
     InvalidPacketLoss { percent: u8 },
+    #[error("Max recursion depth exceeded")]
+    RecursionDepthExceeded,
     #[error("Multiple validation errors occurred:\n{}", .0.iter().map(|e| format!("  - {e}")).collect::<Vec<_>>().join("\n"))]
     ValidationErrors(Vec<FATError>),
 }
