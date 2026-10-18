@@ -3,8 +3,12 @@ use crate::{
     protocol::{ElevatorId, Floor, Observation, OrderType},
 };
 use anyhow::{Context, Result, anyhow};
+use chrono::{Local, TimeZone};
 use serde::{Deserialize, Serialize};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    fmt::Display,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +33,27 @@ impl From<OrchestratorEvent> for TraceEntry {
     }
 }
 
+impl Display for TraceEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TraceEntry::Orchestrator { unix_us, event } => {
+                let timestamp = Local
+                    .timestamp_micros(*unix_us as i64)
+                    .single()
+                    .map_or_else(
+                        || unix_us.to_string(),
+                        |time| time.format("%H:%M:%S%.3f").to_string(),
+                    );
+
+                write!(f, "{timestamp} - {event}")
+            }
+            TraceEntry::Observation(obs) => {
+                write!(f, "{} - {:?}", obs.unix_us, obs.event)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrchestratorEvent {
     /// Start of the FAT execution
@@ -39,7 +64,9 @@ pub enum OrchestratorEvent {
     TestComplete,
     /// End of the setup. Marks the start of the test steps execution
     SetupComplete,
-    Wait,
+    Wait {
+        seconds: u64,
+    },
     NetworkConnectionSet {
         elevator: ElevatorId,
         connected: bool,
@@ -71,6 +98,7 @@ pub enum OrchestratorEvent {
         elevator: ElevatorId,
         alive: bool,
     },
+    /// Event where the `name` is captured as value `elevator`
     Captured {
         name: ElevatorRef,
         elevator: ElevatorId,
@@ -81,6 +109,76 @@ pub enum OrchestratorEvent {
         order: OrderType,
         floor: Floor,
     },
+}
+
+impl Display for OrchestratorEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OrchestratorEvent::Start(name) => write!(
+                f,
+                "------------------ Start test: {name} -----------------------"
+            ),
+            OrchestratorEvent::End => write!(f, "End test"),
+            OrchestratorEvent::TestComplete => write!(f, "Test Complete"),
+            OrchestratorEvent::SetupComplete => write!(f, "Setup Complete"),
+            OrchestratorEvent::Wait { seconds } => write!(f, "Waiting for {seconds} seconds"),
+            OrchestratorEvent::NetworkConnectionSet {
+                elevator,
+                connected,
+            } => {
+                if *connected {
+                    write!(f, "Connected {elevator} to the network")
+                } else {
+                    write!(f, "Disconnected {elevator} from the network")
+                }
+            }
+            OrchestratorEvent::PacketLossSet { percent } => {
+                write!(f, "Set packet loss to {percent}%")
+            }
+            OrchestratorEvent::WaitFor(wait_condition) => write!(f, "{wait_condition}"),
+            OrchestratorEvent::OrderInjected {
+                elevator_id,
+                order,
+                floor,
+                attempt,
+            } => write!(
+                f,
+                "{attempt} - Injected Order: Elevator: {elevator_id}  Order: {order:?}  Floor: {floor}"
+            ),
+            OrchestratorEvent::MotorSet { elevator, enabled } => {
+                let on_text = if *enabled { "ON" } else { "OFF" };
+                write!(f, "Turned {on_text} motor - {elevator}")
+            }
+            OrchestratorEvent::ObstructionSet { elevator, active } => {
+                let on_text = if *active { "ON" } else { "OFF" };
+                write!(f, "Obstruction {on_text} - {elevator}")
+            }
+            OrchestratorEvent::StopButtonSet { elevator, pressed } => {
+                let on_text = if *pressed { "ACTIVE" } else { "INACTIVE" };
+                write!(f, "Stop button {on_text} - {elevator}")
+            }
+            OrchestratorEvent::SetAlive { elevator, alive } => {
+                let alive_text = if *alive { "RESURRECTED" } else { "KILLED" };
+                write!(f, "Elevator {elevator} {alive_text}")
+            }
+            OrchestratorEvent::Captured { name, elevator } => {
+                write!(f, "Elevator {elevator} captured as '{name}'")
+            }
+            OrchestratorEvent::TearDown(reason) => {
+                write!(f, "TEARDOWN - {reason}")
+            }
+            OrchestratorEvent::OrderUnconfirmed {
+                elevator_id,
+                order,
+                floor,
+            } => {
+                write!(
+                    f,
+                    "Order UNCONFIRMED: {elevator_id}  Order: {order:?}  Floor: {floor}"
+                )
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -96,10 +194,9 @@ impl Tracer {
         Self { trace_tx, trace_rx }
     }
     pub fn emit(&self, event: OrchestratorEvent) -> Result<()> {
-        println!("{event:?}");
-        self.trace_tx
-            .send(event.into())
-            .context("trace channel closed")
+        let entry = event.into();
+        println!("{entry}");
+        self.trace_tx.send(entry).context("trace channel closed")
     }
 
     #[must_use]

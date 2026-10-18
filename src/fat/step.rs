@@ -135,7 +135,9 @@ impl FATStep {
                 }
             }
             FATStep::Wait { seconds } => {
-                harness.tracer.emit(OrchestratorEvent::Wait)?;
+                harness
+                    .tracer
+                    .emit(OrchestratorEvent::Wait { seconds: *seconds })?;
                 tokio::time::sleep(Duration::from_secs(*seconds)).await;
             }
             FATStep::WaitFor {

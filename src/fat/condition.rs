@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{fmt::Display, time::Duration};
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 #[serde(tag = "condition", rename_all = "snake_case")]
@@ -109,6 +109,46 @@ impl WaitCondition {
                         .map(Some)
                         .with_context(|| format!("Timed out waiting for {order_type:?} order at floor {floor:?} turning {on}"))
                 }
+            }
+        }
+    }
+}
+
+impl Display for WaitCondition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WaitCondition::AnyElevatorMoving => write!(f, "Waiting for any moving elevator"),
+            WaitCondition::AllIdle => write!(f, "Waiting until all idle"),
+            WaitCondition::ElevatorMoving { elevator } => {
+                write!(f, "Waiting until elevator {elevator} starts moving")
+            }
+            WaitCondition::ElevatorAtFloor { elevator, floor } => {
+                write!(f, "Waiting until elevator {elevator} is at floor {floor}")
+            }
+            WaitCondition::DoorOpen { elevator, floor } => {
+                write!(
+                    f,
+                    "Waiting until elevator {elevator} has door open at floor {floor}"
+                )
+            }
+            WaitCondition::OrderLight {
+                elevator,
+                order_type,
+                floor,
+                on,
+            } => {
+                let on_text = if *on { "on" } else { "off" };
+
+                let elevator_text = if let Some(elev) = elevator {
+                    format!("for elevator {elev}")
+                } else {
+                    String::new()
+                };
+
+                write!(
+                    f,
+                    "Waiting until {order_type:?} order light is {on_text} af floor {floor} {elevator_text}"
+                )
             }
         }
     }

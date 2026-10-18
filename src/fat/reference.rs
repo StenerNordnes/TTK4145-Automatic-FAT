@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::protocol::ElevatorId;
@@ -62,5 +64,14 @@ impl Serialize for ElevatorMatch {
 impl Default for ElevatorRef {
     fn default() -> Self {
         Self::Index(ElevatorId(0))
+    }
+}
+
+impl Display for ElevatorRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ElevatorRef::Index(elevator_id) => write!(f, "{elevator_id}"),
+            ElevatorRef::Variable(var) => write!(f, "{var}"),
+        }
     }
 }

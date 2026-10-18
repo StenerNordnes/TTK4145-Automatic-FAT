@@ -1,6 +1,9 @@
 use crate::config::Config;
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    fmt::Display,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 /// Index / ID of a specific elevator
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
@@ -18,6 +21,12 @@ impl From<u8> for ElevatorId {
     }
 }
 
+impl Display for ElevatorId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ID-{}", self.0)
+    }
+}
+
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default, PartialOrd, Ord,
 )]
@@ -32,6 +41,12 @@ impl From<Floor> for u8 {
 impl From<usize> for Floor {
     fn from(v: usize) -> Self {
         Floor(v as u8)
+    }
+}
+
+impl Display for Floor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
