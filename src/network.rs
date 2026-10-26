@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+const LOSS_SCRIPT: &str = include_str!("../docker/packet-loss.sh");
+
 /// Get [`crate::protocol::ElevatorId`] from the container compose service label
 fn elevator_id(c: &ContainerSummary) -> Option<ElevatorId> {
     c.labels
@@ -140,31 +142,21 @@ impl ElevatorNetwork {
         }
     }
 
-    /// Apply packet loss to every elevator interface on the `*_elevator_net`
-    /// network, using `tc` from `iproute2`.
+    /// Apply packet loss to every elevator interface on the `*_elevator_net` network
     pub async fn set_packet_loss(&self, percent: u8) -> Result<()> {
-        let mut curr_packetloss = self.current_packetloss.lock().await;
-        *curr_packetloss = percent;
-
-        let tc = if percent == 0 {
-            // Removes the netem rule when percentage is 0
-            "tc qdisc del dev $dev root || true".to_string()
-        } else {
-            // Otherwise replace the netem rule
-            format!("tc qdisc replace dev $dev root netem loss {percent}%")
-        };
-
         let commands = self.containers.values().map(async |cid| {
             let ip = self.peer_ip(cid).await?;
             self.docker_command(
                 cid,
-                // sets the network interface to the variable dev
-                &format!("dev=$(ip -o -4 addr show | awk '$4 ~ /^{ip}\\//{{print $2}}') && {tc}"),
+                &[LOSS_SCRIPT, "packet-loss", &percent.to_string(), &ip],
             )
             .await
         });
 
         try_join_all(commands).await?;
+
+        let mut curr_packetloss = self.current_packetloss.lock().await;
+        *curr_packetloss = percent;
         Ok(())
     }
 
@@ -228,14 +220,20 @@ impl ElevatorNetwork {
             .context("elevator is not attached to the elevator network")
     }
 
-    /// Execute shell script in a docker container
-    async fn docker_command(&self, container_id: &str, script: &str) -> Result<()> {
+    /// Run `sh -c` with `args` in a container `container_id`
+    async fn docker_command(&self, container_id: &str, args: &[&str]) -> Result<()> {
         let exec = self
             .docker
             .create_exec(
                 container_id,
                 ExecConfig {
-                    cmd: Some(vec!["sh".into(), "-c".into(), script.into()]),
+                    cmd: Some(
+                        ["sh", "-c"]
+                            .into_iter()
+                            .chain(args.iter().copied())
+                            .map(String::from)
+                            .collect(),
+                    ),
                     privileged: Some(true),
                     user: Some("root".into()),
                     attach_stdout: Some(true),
@@ -245,15 +243,24 @@ impl ElevatorNetwork {
             )
             .await?;
 
+        let mut log = String::new();
+
         if let StartExecResults::Attached { mut output, .. } =
             self.docker.start_exec(&exec.id, None).await?
         {
             // start_exec does not wait for command completion so drain the output before checking the exit_code
-            while output.next().await.is_some() {}
+            while let Some(chunk) = output.next().await {
+                log.push_str(&chunk?.to_string());
+            }
         }
 
         let status = self.docker.inspect_exec(&exec.id).await?;
-        anyhow::ensure!(status.exit_code == Some(0), "exec failed");
+        anyhow::ensure!(
+            status.exit_code == Some(0),
+            "exec in {container_id} failed with {:?}: {}",
+            status.exit_code,
+            log.trim()
+        );
         Ok(())
     }
 }
