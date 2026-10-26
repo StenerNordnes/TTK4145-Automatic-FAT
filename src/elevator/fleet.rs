@@ -22,11 +22,13 @@ impl Fleet {
     pub async fn race_for_transition(
         &self,
         timeout: Duration,
+        exclude: Option<ElevatorId>,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<ElevatorId> {
         let mut wait_handles: FuturesUnordered<_> = self
             .0
             .iter()
+            .filter(|(id, _)| Some(**id) != exclude)
             .map(|(&id, handle)| async move {
                 handle
                     .wait_for_transition(timeout, predicate)
@@ -45,11 +47,13 @@ impl Fleet {
     pub async fn race_for_state(
         &self,
         timeout: Duration,
+        exclude: Option<ElevatorId>,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<ElevatorId> {
         let mut wait_handles: FuturesUnordered<_> = self
             .0
             .iter()
+            .filter(|(id, _)| Some(**id) != exclude)
             .map(|(&id, handle)| async move {
                 handle.wait_for_state(timeout, predicate).await.map(|()| id)
             })
@@ -63,12 +67,14 @@ impl Fleet {
     pub async fn join_all(
         &self,
         timeout: Duration,
+        exclude: Option<ElevatorId>,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<()> {
         let wait_handles = self
             .0
-            .values()
-            .map(|handle| handle.wait_for_state(timeout, predicate));
+            .iter()
+            .filter(|(id, _)| Some(**id) != exclude)
+            .map(|(_, handle)| handle.wait_for_state(timeout, predicate));
 
         try_join_all(wait_handles).await?;
         Ok(())

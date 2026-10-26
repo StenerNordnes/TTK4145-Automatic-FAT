@@ -201,7 +201,7 @@ impl FATTest {
     async fn run_setup(&self, harness: &mut Harness) -> Result<()> {
         harness
             .fleet
-            .join_all(Duration::from_secs(30), |state| {
+            .join_all(Duration::from_secs(30), None, |state| {
                 state.direction == MotorDirection::Stop
                     && state.client_connected
                     && !state.door_light
@@ -232,7 +232,7 @@ impl FATTest {
         // Wait for steady state
         harness
             .fleet
-            .join_all(Duration::from_secs(30), |state| {
+            .join_all(Duration::from_secs(30), None, |state| {
                 let target_floor = self
                     .setup
                     .iter()

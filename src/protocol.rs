@@ -6,7 +6,9 @@ use std::{
 };
 
 /// Index / ID of a specific elevator
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default, PartialOrd, Ord,
+)]
 pub struct ElevatorId(pub u8);
 
 impl From<ElevatorId> for u8 {

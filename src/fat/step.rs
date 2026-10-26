@@ -4,8 +4,9 @@ use crate::harness::Harness;
 use crate::protocol::{ElevatorCommand, Floor, OrderType};
 use crate::trace::OrchestratorEvent;
 use anyhow::{Context, Result};
+use itertools::Itertools;
 use rand::RngExt;
-use rand::seq::IndexedRandom;
+use rand::seq::{IndexedRandom, IteratorRandom};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSeconds, serde_as};
 use std::time::Duration;
@@ -145,13 +146,18 @@ impl FATStep {
                 until,
                 capture_as,
                 capture_time_as,
-                ..
+                exclude,
             } => {
                 harness
                     .tracer
                     .emit(OrchestratorEvent::WaitFor(until.clone()))?;
 
-                if let Some(id) = until.wait(harness, *timeout).await?
+                let exclude = exclude
+                    .as_ref()
+                    .map(|r| harness.resolve_variable(r))
+                    .transpose()?;
+
+                if let Some(id) = until.wait(harness, timeout, exclude).await?
                     && let Some(name) = capture_as
                 {
                     harness.bind_variable(name, id);
@@ -306,13 +312,14 @@ impl FATStep {
                 }
             }
             FATStep::InjectRandomOrder => {
-                let rng = &mut rand::rng();
+                let rng = &mut harness.rng;
 
                 let id = harness
                     .fleet
                     .get_elevators()
+                    .into_iter()
+                    .sorted_by_key(|id| *id)
                     .choose(rng)
-                    .copied()
                     .context("Cannot choose a random elevator from an empty fleet")?;
 
                 let order = OrderType::ALL

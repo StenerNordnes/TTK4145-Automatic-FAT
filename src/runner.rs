@@ -42,12 +42,12 @@ pub struct FATTestResult {
 }
 
 impl FATTestResult {
-    pub fn save(&self) -> Result<()> {
+    pub fn save(&self, rep: usize) -> Result<()> {
         let folder_path = Path::new(&CONFIG.results_folder);
 
         fs::create_dir_all(folder_path)?;
 
-        let file_path = folder_path.join(format!("{}.json", self.name));
+        let file_path = folder_path.join(format!("{}_{rep:02}.json", self.name));
 
         let file = OpenOptions::new()
             .write(true)
@@ -96,36 +96,42 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
     let tests = load_all()?;
     let mut results = Vec::with_capacity(tests.len());
 
-    for test in tests {
-        let outcome = test.run(harness).await;
+    for rep in 0..CONFIG.repetitions {
+        for test in &tests {
+            let outcome = test.run(harness).await;
 
-        if let Err(e) = &outcome {
-            harness
-                .tracer
-                .emit(OrchestratorEvent::TearDown(e.to_string()))?;
+            if let Err(e) = &outcome {
+                harness
+                    .tracer
+                    .emit(OrchestratorEvent::TearDown(format!("{e:#}")))?;
 
-            harness
-                .teardown()
-                .await
-                .with_context(|| format!("teardown after test {} failed", test.name))?;
+                harness
+                    .teardown()
+                    .await
+                    .with_context(|| format!("teardown after test {} failed", test.name))?;
+            }
+
+            let trace = harness.tracer.get_test_trace().unwrap_or_else(|error| {
+                eprintln!("{} rep {rep}: {error:#}", test.name);
+                Vec::new()
+            });
+
+            let invariant_errors = test.verify_invariants(&trace);
+            let verdict = test.verify(&trace);
+
+            let res = FATTestResult {
+                name: test.name.clone(),
+                outcome: outcome.into(),
+                verdict,
+                trace,
+                invariant_errors,
+            };
+
+            res.save(rep)
+                .unwrap_or_else(|e| eprintln!("Failed to save FatTestResult: {e}"));
+
+            results.push(res);
         }
-
-        let trace = harness.tracer.get_test_trace()?;
-        let invariant_errors = test.verify_invariants(&trace);
-        let verdict = test.verify(&trace);
-
-        let res = FATTestResult {
-            name: test.name,
-            outcome: outcome.into(),
-            verdict,
-            trace,
-            invariant_errors,
-        };
-
-        res.save()
-            .unwrap_or_else(|e| eprintln!("Failed to save FatTestResult: {e}"));
-
-        results.push(res);
     }
 
     Ok(results)

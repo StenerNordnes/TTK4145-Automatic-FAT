@@ -75,6 +75,14 @@ pub struct Config {
     /// Timeout for the elevator to confirm an order by turning on the light in milliseconds
     #[arg(long, env = "ORDER_CONFIRMATION_TIMEOUT", default_value = "1000", value_parser = parse_duration_millis)]
     pub order_confirmation_timeout_millis: Duration,
+
+    /// Seed for random test steps
+    #[arg(long, env = "RNG_SEED")]
+    pub seed: Option<u64>,
+
+    /// Number of times to run the selected tests back to back
+    #[arg(long, env = "REPETITIONS", default_value_t = 1)]
+    pub repetitions: usize,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {

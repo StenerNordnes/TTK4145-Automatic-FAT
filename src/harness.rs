@@ -8,6 +8,7 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 use futures::{StreamExt, future::try_join_all, stream::FuturesUnordered};
+use rand::{SeedableRng, rngs::StdRng};
 use std::{
     collections::HashMap,
     time::{SystemTime, UNIX_EPOCH},
@@ -19,6 +20,7 @@ pub struct Harness {
     pub fleet: Fleet,
     pub network: ElevatorNetwork,
     pub tracer: Tracer,
+    pub rng: StdRng,
     /// Map of runtime variables to their captured [`ElevatorId`]
     variable_bindings: HashMap<String, ElevatorId>,
     /// Map of runtime timestamps
@@ -28,12 +30,20 @@ pub struct Harness {
 impl Harness {
     #[must_use]
     pub fn new(fleet: Fleet, network: ElevatorNetwork, tracer: Tracer) -> Self {
+        let rng = if let Some(seed) = CONFIG.seed {
+            StdRng::seed_from_u64(seed)
+        } else {
+            let mut rng = rand::rng();
+            StdRng::from_rng(&mut rng)
+        };
+
         Self {
             fleet,
             network,
             tracer,
             variable_bindings: HashMap::new(),
             time_bindings: HashMap::new(),
+            rng,
         }
     }
 
