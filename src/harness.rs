@@ -4,7 +4,7 @@ use crate::{
     fat::ElevatorRef,
     network::ElevatorNetwork,
     protocol::{ElevatorCommand, ElevatorId},
-    trace::Tracer,
+    trace::{OrchestratorEvent, Tracer},
 };
 use anyhow::{Result, anyhow};
 use futures::{StreamExt, future::try_join_all, stream::FuturesUnordered};
@@ -21,6 +21,8 @@ pub struct Harness {
     pub network: ElevatorNetwork,
     pub tracer: Tracer,
     pub rng: StdRng,
+    /// Seed used with this harness
+    pub seed: u64,
     /// Map of runtime variables to their captured [`ElevatorId`]
     variable_bindings: HashMap<String, ElevatorId>,
     /// Map of runtime timestamps
@@ -30,12 +32,7 @@ pub struct Harness {
 impl Harness {
     #[must_use]
     pub fn new(fleet: Fleet, network: ElevatorNetwork, tracer: Tracer) -> Self {
-        let rng = if let Some(seed) = CONFIG.seed {
-            StdRng::seed_from_u64(seed)
-        } else {
-            let mut rng = rand::rng();
-            StdRng::from_rng(&mut rng)
-        };
+        let seed = CONFIG.seed.unwrap_or_else(rand::random);
 
         Self {
             fleet,
@@ -43,7 +40,8 @@ impl Harness {
             tracer,
             variable_bindings: HashMap::new(),
             time_bindings: HashMap::new(),
-            rng,
+            seed,
+            rng: StdRng::seed_from_u64(seed),
         }
     }
 
@@ -63,7 +61,7 @@ impl Harness {
 
         try_join_all(restart_handles).await?;
 
-        self.network.set_packet_loss(0).await?;
+        self.network.set_packet_loss_all(0).await?;
         Ok(())
     }
 
@@ -110,12 +108,14 @@ impl Harness {
     pub fn monitor_faults(&self) -> impl Future<Output = anyhow::Error> + use<> {
         let fleet = self.fleet.clone();
         let network = self.network.clone();
+        let trace_tx = self.tracer.get_sender();
 
         async move {
             let mut watchers: FuturesUnordered<_> = fleet
                 .into_iter()
                 .map(|(id, mut handle)| {
                     let network = network.clone();
+                    let trace_tx = trace_tx.clone();
                     let mut was_connected = true;
 
                     async move {
@@ -137,6 +137,15 @@ impl Harness {
                                 }
                                 if let Err(e) = network.set_elevator_alive(&id, true).await {
                                     return e;
+                                }
+
+                                let respawn_event = OrchestratorEvent::Respawn {
+                                    attempt: respawns,
+                                    elevator: id,
+                                };
+
+                                if trace_tx.send(respawn_event.into()).is_err() {
+                                    return anyhow!("Trace channel closed");
                                 }
                             }
                             was_connected = connected;

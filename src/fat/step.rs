@@ -246,7 +246,7 @@ impl FATStep {
             } => {
                 harness
                     .network
-                    .set_packet_loss(*percent)
+                    .set_packet_loss_all(*percent)
                     .await
                     .with_context(|| format!("Failed to set packet loss to {percent}%"))?;
 

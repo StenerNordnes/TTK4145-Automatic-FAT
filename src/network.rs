@@ -5,7 +5,7 @@ use bollard::errors::Error::DockerResponseServerError;
 use bollard::exec::StartExecResults;
 use bollard::models::ExecConfig;
 use bollard::models::{NetworkConnectRequest, NetworkDisconnectRequest};
-use bollard::plugin::ContainerSummary;
+use bollard::plugin::{ContainerSummary, EndpointSettings};
 use bollard::query_parameters::{
     KillContainerOptionsBuilder, ListContainersOptionsBuilder, RestartContainerOptionsBuilder,
     StartContainerOptions,
@@ -114,7 +114,10 @@ impl ElevatorNetwork {
         let result = if connected {
             let request = NetworkConnectRequest {
                 container: container.to_string(),
-                endpoint_config: None,
+                endpoint_config: Some(EndpointSettings {
+                    gw_priority: Some(1),
+                    ..Default::default()
+                }),
             };
 
             self.docker.connect_network(&self.network, request).await
@@ -143,15 +146,11 @@ impl ElevatorNetwork {
     }
 
     /// Apply packet loss to every elevator interface on the `*_elevator_net` network
-    pub async fn set_packet_loss(&self, percent: u8) -> Result<()> {
-        let commands = self.containers.values().map(async |cid| {
-            let ip = self.peer_ip(cid).await?;
-            self.docker_command(
-                cid,
-                &[LOSS_SCRIPT, "packet-loss", &percent.to_string(), &ip],
-            )
-            .await
-        });
+    pub async fn set_packet_loss_all(&self, percent: u8) -> Result<()> {
+        let commands = self
+            .containers
+            .values()
+            .map(|cid| self.apply_packet_loss(cid, percent));
 
         try_join_all(commands).await?;
 
@@ -160,13 +159,27 @@ impl ElevatorNetwork {
         Ok(())
     }
 
+    /// Apply packet loss to the interface on the `*_elevator_net` network for a single elevator `container_id`
+    async fn apply_packet_loss(&self, container_id: &str, percent: u8) -> Result<()> {
+        let ip = self.peer_ip(container_id).await?;
+        self.docker_command(
+            container_id,
+            &[LOSS_SCRIPT, "packet-loss", &percent.to_string(), &ip],
+        )
+        .await
+    }
+
     /// Kill or start elevator container
     pub async fn set_elevator_alive(&self, id: &ElevatorId, alive: bool) -> Result<()> {
-        let container = self.container_id(*id)?;
+        let container_id = self.container_id(*id)?;
 
         if alive {
             let options = StartContainerOptions::default();
-            match self.docker.start_container(container, Some(options)).await {
+            match self
+                .docker
+                .start_container(container_id, Some(options))
+                .await
+            {
                 // Status code 304 indicates that the container is already started
                 Ok(())
                 | Err(DockerResponseServerError {
@@ -174,7 +187,9 @@ impl ElevatorNetwork {
                 }) => {
                     // Reapply packetloss on start
                     let packet_loss = *self.current_packetloss.lock().await;
-                    self.set_packet_loss(packet_loss).await?;
+                    if packet_loss > 0 {
+                        self.apply_packet_loss(container_id, packet_loss).await?;
+                    }
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -183,7 +198,11 @@ impl ElevatorNetwork {
             self.expected_down.lock().await.insert(*id);
             // SIGKILL container to kill immediately
             let options = KillContainerOptionsBuilder::new().signal("SIGKILL").build();
-            match self.docker.kill_container(container, Some(options)).await {
+            match self
+                .docker
+                .kill_container(container_id, Some(options))
+                .await
+            {
                 Ok(()) => {}
                 // Status code 304/409 indicates that the container has already stopped or is not running
                 Err(DockerResponseServerError { status_code, .. })

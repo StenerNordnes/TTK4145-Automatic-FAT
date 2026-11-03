@@ -20,6 +20,16 @@ pub enum TraceEntry {
     },
 }
 
+impl TraceEntry {
+    #[must_use]
+    pub fn timestamp(&self) -> u128 {
+        match self {
+            TraceEntry::Observation(Observation { unix_us, .. })
+            | TraceEntry::Orchestrator { unix_us, .. } => *unix_us,
+        }
+    }
+}
+
 impl From<OrchestratorEvent> for TraceEntry {
     fn from(event: OrchestratorEvent) -> Self {
         let unix_us = SystemTime::now()
@@ -109,6 +119,10 @@ pub enum OrchestratorEvent {
         order: OrderType,
         floor: Floor,
     },
+    Respawn {
+        attempt: u32,
+        elevator: ElevatorId,
+    },
 }
 
 impl Display for OrchestratorEvent {
@@ -177,6 +191,9 @@ impl Display for OrchestratorEvent {
                     "Order UNCONFIRMED: {elevator_id}  Order: {order:?}  Floor: {floor}"
                 )
             }
+            OrchestratorEvent::Respawn { attempt, elevator } => {
+                write!(f, "Elevator {elevator} respawned - Attempt {attempt}")
+            }
         }
     }
 }
@@ -212,6 +229,8 @@ impl Tracer {
         while let Ok(trace_entry) = self.trace_rx.try_recv() {
             trace.push(trace_entry);
         }
+
+        trace.sort_by_key(TraceEntry::timestamp);
 
         let start_idx = trace
             .iter()

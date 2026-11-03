@@ -39,15 +39,21 @@ pub struct FATTestResult {
     pub trace: Vec<TraceEntry>,
     /// List of global invatiant violations in the trace
     pub invariant_errors: Vec<InvariantError>,
+    /// Repetition index
+    #[serde(default)]
+    pub repetition: usize,
+    /// Seed of the random number generator for the whole process
+    #[serde(default)]
+    pub seed: u64,
 }
 
 impl FATTestResult {
-    pub fn save(&self, rep: usize) -> Result<()> {
+    pub fn save(&self) -> Result<()> {
         let folder_path = Path::new(&CONFIG.results_folder);
 
         fs::create_dir_all(folder_path)?;
 
-        let file_path = folder_path.join(format!("{}_{rep:02}.json", self.name));
+        let file_path = folder_path.join(format!("{}_{:02}.json", self.name, self.repetition));
 
         let file = OpenOptions::new()
             .write(true)
@@ -125,9 +131,11 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
                 verdict,
                 trace,
                 invariant_errors,
+                repetition: rep,
+                seed: harness.seed,
             };
 
-            res.save(rep)
+            res.save()
                 .unwrap_or_else(|e| eprintln!("Failed to save FatTestResult: {e}"));
 
             results.push(res);
