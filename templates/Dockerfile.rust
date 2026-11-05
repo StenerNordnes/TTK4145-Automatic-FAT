@@ -1,0 +1,13 @@
+FROM rust:slim-bookworm AS builder
+WORKDIR /app
+
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+
+RUN cargo install --path . --root /out
+
+FROM ghcr.io/stenernordnes/elevator-base:latest
+
+COPY --from=builder /out/bin/* /usr/local/bin/app
+
+CMD ["app"]

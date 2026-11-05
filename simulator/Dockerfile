@@ -19,5 +19,5 @@ WORKDIR /app
 COPY --from=builder /app/simulator.con /app/simulator.con
 COPY --from=builder /usr/local/bin/SimElevatorServer /usr/local/bin/SimElevatorServer
 
-ENTRYPOINT ["bash", "-c", "tmux new-session -d -s sim \"SimElevatorServer $*\" && exec tmux attach -t sim", "--"]
-CMD ["--port", "15657", "--externalPort", "12346"]
+ENTRYPOINT ["bash", "-c", "tmux new-session -d -s sim \"SimElevatorServer --externalPort 12346 $*\" && exec tmux attach -t sim", "--"]
+CMD ["--numFloors", "4"]
