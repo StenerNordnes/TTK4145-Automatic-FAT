@@ -4,3 +4,6 @@ schemas
 simulator
 templates
 .github
+target/
+results/
+.env
