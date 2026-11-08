@@ -104,6 +104,11 @@ impl Harness {
             .ok_or_else(|| anyhow!("Time reference {name:?} is invalid"))
     }
 
+    pub fn clear_bindings(&mut self) {
+        self.time_bindings.clear();
+        self.variable_bindings.clear();
+    }
+
     /// Listens for elevator error states and returns upon unrecoverable error state
     pub fn monitor_faults(&self) -> impl Future<Output = anyhow::Error> + use<> {
         let fleet = self.fleet.clone();

@@ -33,12 +33,12 @@ pub struct FATTestResult {
     pub name: String,
     /// Outcome of the test. Either a pass or error eg. timeout error
     pub outcome: TestOutcome,
-    /// Verdict from test verification step
-    pub verdict: Vec<Verdict>,
+    /// Result from test verification step
+    pub verification: Vec<Verdict>,
     /// Trace emitted during the test
     pub trace: Vec<TraceEntry>,
-    /// List of global invatiant violations in the trace
-    pub invariant_errors: Vec<InvariantError>,
+    /// List of global invariant violations in the trace
+    pub violations: Vec<InvariantError>,
     /// Repetition index
     #[serde(default)]
     pub repetition: usize,
@@ -102,7 +102,7 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
     let tests = load_all()?;
     let mut results = Vec::with_capacity(tests.len());
 
-    for rep in 0..CONFIG.repetitions {
+    for repetition in 0..CONFIG.repetitions {
         for test in &tests {
             let outcome = test.run(harness).await;
 
@@ -118,20 +118,20 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
             }
 
             let trace = harness.tracer.get_test_trace().unwrap_or_else(|error| {
-                eprintln!("{} rep {rep}: {error:#}", test.name);
+                eprintln!("{} rep {repetition}: {error:#}", test.name);
                 Vec::new()
             });
 
-            let invariant_errors = test.verify_invariants(&trace);
-            let verdict = test.verify(&trace);
+            let violations = test.verify_invariants(&trace);
+            let verification = test.verify(&trace);
 
             let res = FATTestResult {
                 name: test.name.clone(),
                 outcome: outcome.into(),
-                verdict,
+                verification,
                 trace,
-                invariant_errors,
-                repetition: rep,
+                violations,
+                repetition,
                 seed: harness.seed,
             };
 

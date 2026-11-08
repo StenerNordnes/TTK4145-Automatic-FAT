@@ -28,8 +28,12 @@ pub struct FATSetup {
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct FATTest {
     pub name: String,
+    /// The elevator preconditions to apply
     pub setup: Vec<FATSetup>,
+    /// The test steps to execute
     pub steps: Vec<FATStep>,
+    /// The test specific verification steps to execute
+    #[serde(default)]
     pub verify: Vec<FATVerification>,
 }
 
@@ -276,6 +280,7 @@ impl FATTest {
     }
 
     pub async fn run(&self, harness: &mut Harness) -> Result<()> {
+        harness.clear_bindings();
         harness
             .tracer
             .emit(OrchestratorEvent::Start(self.name.clone()))?;

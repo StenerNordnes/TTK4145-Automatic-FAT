@@ -1,6 +1,6 @@
 use crate::elevator::handle::ElevatorHandle;
 use crate::protocol::{ElevatorCommand, ElevatorId, ElevatorState};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use futures::StreamExt;
 use futures::future::try_join_all;
 use futures::stream::FuturesUnordered;
@@ -87,13 +87,19 @@ impl Fleet {
         id: &ElevatorId,
         predicate: impl Fn(&ElevatorState) -> bool + Copy,
     ) -> Result<()> {
-        let handle = self.0.get(id).unwrap();
+        let handle = self
+            .0
+            .get(id)
+            .with_context(|| format!("elevator {id} does not exist"))?;
         handle.wait_for_state(timeout, predicate).await
     }
 
     /// Send a command to a specific elevator
     pub async fn send_command(&self, id: &ElevatorId, command: ElevatorCommand) -> Result<()> {
-        let connection = self.0.get(id).unwrap();
+        let connection = self
+            .0
+            .get(id)
+            .with_context(|| format!("elevator {id} does not exist"))?;
         connection.command_tx.send(command).await?;
         Ok(())
     }

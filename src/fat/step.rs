@@ -89,7 +89,6 @@ impl FATStep {
                 capture_time_as,
             } => {
                 let id = harness.resolve_variable(elevator)?;
-                harness.bind_time(capture_time_as);
 
                 let mut confirmed = false;
                 for attempt in 1..=CONFIG.max_order_retries {
@@ -134,6 +133,8 @@ impl FATStep {
                         floor: *floor,
                     })?;
                 }
+
+                harness.bind_time(capture_time_as);
             }
             FATStep::Wait { seconds } => {
                 harness
