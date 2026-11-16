@@ -279,8 +279,9 @@ impl FATTest {
         Vec::new()
     }
 
-    pub async fn run(&self, harness: &mut Harness) -> Result<()> {
+    pub async fn run(&self, harness: &mut Harness, repetition: usize) -> Result<()> {
         harness.clear_bindings();
+        harness.reset_rng(repetition);
         harness
             .tracer
             .emit(OrchestratorEvent::Start(self.name.clone()))?;

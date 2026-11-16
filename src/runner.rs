@@ -104,7 +104,7 @@ pub async fn run_all(harness: &mut Harness) -> Result<Vec<FATTestResult>> {
 
     for repetition in 0..CONFIG.repetitions {
         for test in &tests {
-            let outcome = test.run(harness).await;
+            let outcome = test.run(harness, repetition).await;
 
             if let Err(e) = &outcome {
                 harness

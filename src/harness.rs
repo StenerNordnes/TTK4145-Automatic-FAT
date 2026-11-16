@@ -45,6 +45,13 @@ impl Harness {
         }
     }
 
+    pub fn reset_rng(&mut self, repetition: usize) {
+        let repetition: u64 = repetition.try_into().unwrap();
+        let base_seed = CONFIG.seed.unwrap_or_else(rand::random);
+        self.seed = base_seed.wrapping_add(repetition);
+        self.rng = StdRng::seed_from_u64(self.seed);
+    }
+
     /// Restart elevators with clean slate
     pub async fn teardown(&self) -> Result<()> {
         let ids = self.fleet.get_elevators();
