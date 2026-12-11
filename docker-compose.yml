@@ -1,0 +1,111 @@
+# Each simulator starts in a tmux session in each container.
+# To attach to a container and view the tmux session run:
+# docker compose exec -it simulator-1 tmux attach -t sim
+
+networks:
+  elevator_net:
+  sim_1_net:
+  sim_2_net:
+  sim_3_net:
+
+services:
+  # ------- ELEVATOR 1 ----------
+  simulator-1:
+    image: simulator-v2:latest
+    command: ["--numFloors", "${NUM_FLOORS:-4}"]
+    tty: true
+    networks:
+      - sim_1_net
+
+  elevator-1:
+    image: ${COMPOSE_PROJECT_NAME}-elevator-app:latest
+    build: .
+    depends_on:
+      - simulator-1
+    environment:
+      ELEVATOR_SERVER_IP: simulator-1
+      ELEVATOR_SERVER_PORT: 15657
+      NODE_ID: 1
+      NUM_FLOORS: ${NUM_FLOORS:-4}
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    networks:
+      sim_1_net:
+      elevator_net:
+        gw_priority: 1
+
+  # ------- ELEVATOR 2 ----------
+  simulator-2:
+    image: simulator-v2:latest
+    command: ["--numFloors", "${NUM_FLOORS:-4}"]
+    tty: true
+    networks:
+      - sim_2_net
+
+  elevator-2:
+    image: ${COMPOSE_PROJECT_NAME}-elevator-app:latest
+    depends_on:
+      - simulator-2
+    environment:
+      ELEVATOR_SERVER_IP: simulator-2
+      ELEVATOR_SERVER_PORT: 15657
+      NODE_ID: 2
+      NUM_FLOORS: ${NUM_FLOORS:-4}
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    networks:
+      sim_2_net:
+      elevator_net:
+        gw_priority: 1
+
+  # ------- ELEVATOR 3 ----------
+  simulator-3:
+    image: simulator-v2:latest
+    command: ["--numFloors", "${NUM_FLOORS:-4}"]
+    tty: true
+    networks:
+      - sim_3_net
+
+  elevator-3:
+    image: ${COMPOSE_PROJECT_NAME}-elevator-app:latest
+    depends_on:
+      - simulator-3
+    environment:
+      ELEVATOR_SERVER_IP: simulator-3
+      ELEVATOR_SERVER_PORT: 15657
+      NODE_ID: 3
+      NUM_FLOORS: ${NUM_FLOORS:-4}
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    networks:
+      sim_3_net:
+      elevator_net:
+        gw_priority: 1
+
+
+  #  ------- ORCHESTRATOR ----------
+  orchestrator:
+    image: elevator-orchestrator:latest
+    user: root
+    depends_on:
+      - elevator-1
+      - elevator-2
+      - elevator-3
+    environment:
+      SIMULATOR_IPS: simulator-1:12346,simulator-2:12346,simulator-3:12346
+      NUM_FLOORS: ${NUM_FLOORS:-4}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+      OUTPUT_VERBOSE: true
+      RNG_SEED: 42
+      REPETITIONS: 10
+    networks:
+      - sim_1_net
+      - sim_2_net
+      - sim_3_net
+    volumes:
+      - ./tests:/app/fat_tests
+      - ./results:/app/results
+      - /var/run/docker.sock:/var/run/docker.sock  # Required to control containers
